@@ -1,4 +1,5 @@
 #include "InputSignalProcessing.h"
+#include "OutputRange.h"
 #include "Devices/DeviceManager.h"
 #include "Devices/SensorReader.h"
 #include <algorithm>
@@ -7,21 +8,6 @@
 namespace InputMapping {
 
 namespace {
-
-// Remaps `r` (already clamped to [-1, 1]) into the field's configured output
-// range. Shared by the axis pipeline and the non-IMU sensor pipeline below -
-// the two pipelines differ in how they apply the deadzone (see
-// ApplyAxisDeadzone's comment) but converge on this final remap.
-float ApplyOutputRange(float r, int outputRange, float customMin, float customMax) {
-    switch (outputRange) {
-        case 1: return (r + 1.f) * 0.5f;        // 0..1
-        case 2: return (r - 1.f) * 0.5f;        // -1..0
-        case 3: return std::max(r, 0.f);        // +half: 0 at centre, 1 at max positive
-        case 4: return std::max(-r, 0.f);       // -half: 0 at centre, 1 at max negative
-        case 5: return customMin + (r + 1.f) * 0.5f * (customMax - customMin); // custom
-        default: return r;                      // -1..1
-    }
-}
 
 // Joystick axes get a deadzone with a rescale, so input directly outside the
 // deadzone still reaches the full -1..1 range instead of jumping from 0.

@@ -36,6 +36,29 @@ namespace {
             ImGui::SetTooltip(currentlyEditing ? "Done editing" : "Type an exact value");
         ImGui::PopID();
     }
+
+    // Width of the pen button, including the gap before it.
+    float PenButtonReserve() {
+        if (!s_editButtonsEnabled) return 0.f;
+        const ImGuiStyle& st = ImGui::GetStyle();
+        const float wPen   = ImGui::CalcTextSize(ICON_FA_PEN).x;
+        const float wCheck = ImGui::CalcTextSize(ICON_FA_CHECK).x;
+        return (wPen > wCheck ? wPen : wCheck) + st.FramePadding.x * 2.f + st.ItemSpacing.x;
+    }
+
+    // Slider/input width that leaves room for the pen button inside the space
+    // that is left on the line. Callers often use SetNextItemWidth(-FLT_MIN)
+    // (fill the table cell); the button is drawn after the slider with
+    // SameLine, so without this it lands outside the cell and is clipped.
+    // A fixed width that already leaves room is left alone.
+    float WidthForPen() {
+        const float w     = ImGui::CalcItemWidth();
+        const float avail = ImGui::GetContentRegionAvail().x;
+        const float pen   = PenButtonReserve();
+        if (pen <= 0.f || w + pen <= avail) return w;
+        const float shrunk = avail - pen;
+        return shrunk > 24.f ? shrunk : 24.f;
+    }
 }
 
 void SetSliderEditButtonsEnabled(bool enabled) {
@@ -55,8 +78,9 @@ bool SliderInt(const char* label, int* v, int v_min, int v_max, const char* form
     const bool editing = s_editButtonsEnabled && IsEditing(id);
 
     bool changed = false;
+    const float itemW = WidthForPen();
+    ImGui::SetNextItemWidth(itemW);
     if (editing) {
-        ImGui::SetNextItemWidth(ImGui::CalcItemWidth());
         changed = ImGui::InputInt(label, v, 1, 100, ImGuiInputTextFlags_EnterReturnsTrue);
         if (*v < v_min) *v = v_min;
         if (*v > v_max) *v = v_max;
@@ -79,16 +103,21 @@ bool SliderInt(const char* label, int* v, int v_min, int v_max, const char* form
     return changed;
 }
 
-bool SliderFloat(const char* label, float* v, float v_min, float v_max, const char* format, const char* tooltip) {
+bool SliderFloat(const char* label, float* v, float v_min, float v_max, const char* format, const char* tooltip,
+                 float typed_min, float typed_max) {
     const ImGuiID id = ImGui::GetID(label);
     const bool editing = s_editButtonsEnabled && IsEditing(id);
 
+    // Typed entry may go beyond the drag range (NaN = same as the slider).
+    const float lo = (typed_min == typed_min) ? typed_min : v_min;
+    const float hi = (typed_max == typed_max) ? typed_max : v_max;
+
     bool changed = false;
+    ImGui::SetNextItemWidth(WidthForPen());
     if (editing) {
-        ImGui::SetNextItemWidth(ImGui::CalcItemWidth());
         changed = ImGui::InputFloat(label, v, 0.0f, 0.0f, format, ImGuiInputTextFlags_EnterReturnsTrue);
-        if (*v < v_min) *v = v_min;
-        if (*v > v_max) *v = v_max;
+        if (*v < lo) *v = lo;
+        if (*v > hi) *v = hi;
         if (changed || ImGui::IsItemDeactivated())
             SetEditing(id, false);
     } else {

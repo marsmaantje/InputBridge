@@ -206,3 +206,9 @@ add_executable(test_spacemouse_protocol
 target_include_directories(test_spacemouse_protocol PRIVATE ${IB_SRC})
 target_link_libraries(test_spacemouse_protocol PRIVATE GTest::gtest_main)
 gtest_discover_tests(test_spacemouse_protocol)
+
+# test_output_range ──────────────────────────────────────────────────────────────
+add_executable(test_output_range test_output_range.cpp)
+target_include_directories(test_output_range PRIVATE ${IB_SRC})
+target_link_libraries(test_output_range PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_output_range)

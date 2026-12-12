@@ -2,6 +2,7 @@
 
 #include "InputSignalProcessing.h"
 #include "MappingProfileStore.h"
+#include "OutputRange.h"
 #include "OutputRuntimeUpdater.h"
 #include "ProtocolFieldUtils.h"
 
@@ -293,20 +294,19 @@ void InputMapperUI::DrawInputProtocolSelector() {
     if (changed) m_Store.SaveProfile(*profile);
 }
 
-// Returns the [lo, hi] output bounds for a source's configured range, used
-// only to scale the live value bar display - the actual remap math lives in
-// InputSignalProcessing.cpp's ApplyOutputRange and must be kept in sync.
 namespace {
+// Continues the current line with the next item if `need` more pixels fit in
+// the current cell or window, otherwise lets the next item start a new line.
+// Used for option rows that would otherwise run past a narrow table column.
+void SameLineIfFits(float need) {
+    const float cellRight = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    const float lastRight = ImGui::GetItemRectMax().x;
+    if (cellRight - lastRight >= need + ImGui::GetStyle().ItemSpacing.x)
+        ImGui::SameLine();
+}
+
 std::pair<float, float> GetOutputRangeBounds(const InputSource& src) {
-    switch (src.outputRange) {
-        case 1: return {0.f, 1.f};                                   // 0..1
-        case 2: return {-1.f, 0.f};                                  // -1..0
-        case 3: return {0.f, 1.f};                                   // +half
-        case 4: return {0.f, 1.f};                                   // -half
-        case 5: return {std::min(src.customRangeMin, src.customRangeMax),
-                         std::max(src.customRangeMin, src.customRangeMax)}; // custom
-        default: return {-1.f, 1.f};                                 // -1..1
-    }
+    return InputMapping::OutputRangeBounds(src.outputRange, src.customRangeMin, src.customRangeMax);
 }
 } // namespace
 
@@ -492,40 +492,53 @@ void InputMapperUI::DrawAxisCombo(const std::string& id, InputSource& src, const
         }
         ImGui::PopStyleColor();
         ImGui::SetItemTooltip("Clear");
-        ImGui::SameLine();
+        // Each following item wraps to a new line when it does not fit in
+        // the column instead of running past the column edge.
+        const float frameH = ImGui::GetFrameHeight();
+        SameLineIfFits(frameH + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize("Inv").x);
         if (ImGui::Checkbox("Inv", &src.invert)) changed = true;
         ImGui::SetItemTooltip("Invert");
-        ImGui::SameLine();
+        SameLineIfFits(dw + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize("DZ").x +
+                       (UI::GetSliderEditButtonsEnabled() ? frameH + ImGui::GetStyle().ItemSpacing.x : 0.f));
         ImGui::SetNextItemWidth(dw);
         if (UI::SliderFloat("DZ", &src.deadzone, 0.f, 1.0f, "%.3f",
                              "Deadzone: axis input below this absolute value is zeroed out.\nOrange lines on the "
                              "value bar show the deadzone boundary on each side of centre.")) changed = true;
-        ImGui::SameLine();
+        SameLineIfFits((rw > 0.f ? rw : 110.f) + ImGui::GetStyle().ItemInnerSpacing.x +
+                       ImGui::CalcTextSize("Range").x);
         ImGui::SetNextItemWidth(rw);
-        const char* ranges[] = {"-1..1", "0..1", "-1..0", "+half (0..1)", "-half (0..1)", "Custom..."};
-        if (ImGui::Combo("Range", &src.outputRange, ranges, IM_ARRAYSIZE(ranges))) changed = true;
-        ImGui::SetItemTooltip("Output range: remaps the processed -1..1 signal onto this span.\nChoose \"Custom...\" "
-                               "to enter your own minimum and maximum output values.");
+        // Display order differs from the stored ids (ids are saved in
+        // profiles and only ever appended, see OutputRange.h).
+        static const int   kRangeOrder[]  = {0, 1, 2, 6, 7, 3, 4, 5};
+        static const char* kRangeNames[]  = {"-1..1", "0..1", "-1..0", "0..-1", "1..-1",
+                                             "+half (0..1)", "-half (0..1)", "Custom..."};
+        int shownIdx = 0;
+        for (int i = 0; i < IM_ARRAYSIZE(kRangeOrder); ++i)
+            if (kRangeOrder[i] == src.outputRange) { shownIdx = i; break; }
+        if (ImGui::Combo("Range", &shownIdx, kRangeNames, IM_ARRAYSIZE(kRangeNames))) {
+            src.outputRange = kRangeOrder[shownIdx];
+            changed = true;
+        }
+        ImGui::SetItemTooltip("Output range: remaps the processed -1..1 signal onto this span.\nThe first listed value "
+                               "is the output at minimum input, the second at maximum input, so \"0..-1\" "
+                               "and \"1..-1\" invert the axis.\nChoose \"Custom...\" to enter your own minimum "
+                               "and maximum output values (the minimum may be larger than the maximum).");
 
-        if (src.outputRange == 5) {
-            ImGui::SameLine();
+        if (src.outputRange == InputMapping::kRangeCustom) {
+            SameLineIfFits(dw * 0.5f);
             ImGui::SetNextItemWidth(dw * 0.5f);
-            bool minChanged = ImGui::DragFloat("##rangeMin", &src.customRangeMin, 0.01f, -1000.f, 1000.f, "Min %.3f");
-            ImGui::SameLine();
+            if (ImGui::DragFloat("##rangeMin", &src.customRangeMin, 0.01f, -1000.f, 1000.f, "Min %.3f")) changed = true;
+            ImGui::SetItemTooltip("Output at minimum input.");
+            SameLineIfFits(dw * 0.5f);
             ImGui::SetNextItemWidth(dw * 0.5f);
-            bool maxChanged = ImGui::DragFloat("##rangeMax", &src.customRangeMax, 0.01f, -1000.f, 1000.f, "Max %.3f");
-            if (minChanged || maxChanged) {
-                // Keep min <= max so the linear remap in ApplyOutputRange
-                // never inverts unexpectedly from a stray drag.
-                if (src.customRangeMin > src.customRangeMax) {
-                    if (minChanged) src.customRangeMax = src.customRangeMin;
-                    else src.customRangeMin = src.customRangeMax;
-                }
-                changed = true;
+            if (ImGui::DragFloat("##rangeMax", &src.customRangeMax, 0.01f, -1000.f, 1000.f, "Max %.3f")) changed = true;
+            ImGui::SetItemTooltip("Output at maximum input.");
+            if (src.customRangeMin > src.customRangeMax) {
+                ImGui::SameLine();
+                ImGui::TextColored(ImVec4(1.f, 0.75f, 0.2f, 1.f), "inverted");
+                ImGui::SetItemTooltip("Min is larger than Max, so the output runs backwards: "
+                                       "minimum input gives the larger value.");
             }
-            ImGui::SetItemTooltip("Custom output range bounds. The processed input always spans this range "
-                                   "linearly, with the low end at minimum input and the high end at maximum "
-                                   "input.");
         }
     }
 }
@@ -1068,7 +1081,7 @@ void InputMapperUI::DrawChannelMixSection(MappingProfile& profile, const Protoco
             if (ImGui::BeginTable("t_mix_src", 3,
                                    ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable)) {
                 ImGui::TableSetupColumn("Axis Source", ImGuiTableColumnFlags_WidthStretch);
-                ImGui::TableSetupColumn("Weight", ImGuiTableColumnFlags_WidthFixed, 120.f);
+                ImGui::TableSetupColumn("Weight", ImGuiTableColumnFlags_WidthFixed, 150.f);
                 ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 60.f);
                 ImGui::TableHeadersRow();
 
@@ -1086,7 +1099,8 @@ void InputMapperUI::DrawChannelMixSection(MappingProfile& profile, const Protoco
                     ImGui::SetNextItemWidth(-FLT_MIN);
                     if (UI::SliderFloat("##mixw", &ms.weight, -2.f, 2.f, "%.2f",
                                          "Weight applied to this source before summing. -1 inverts the axis, 0 "
-                                         "mutes it, 1 passes through.")) rc = true;
+                                         "mutes it, 1 passes through.\nDrag for -2..2; use the pen button to type "
+                                         "any value from -10 to 10.", -10.f, 10.f)) rc = true;
 
                     ImGui::TableSetColumnIndex(2);
                     if (ImGui::Button("Del")) srcToDelete = si;
