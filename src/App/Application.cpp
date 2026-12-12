@@ -291,6 +291,14 @@ void Application::RestorePreferences()
         InputDisplay::CurrentStyle() = style;
         // The Devices pane draws glyphs/names unless the style is SDL name.
         m_showNamedInputs = (style != InputDisplay::Style::SdlName);
+        // Any place that changes the style (Settings, Devices, Input) goes
+        // through InputDisplay::SetStyle(); save it here.
+        InputDisplay::StyleChangedHook() = [this](InputDisplay::Style s) {
+            m_showNamedInputs = (s != InputDisplay::Style::SdlName);
+            m_prefs.SetInt("InputDisplayStyle", static_cast<int>(s));
+            m_prefs.SetBool("ShowNamedInputs", m_showNamedInputs);
+            m_prefs.Save();
+        };
     }
     m_showSliderEditButtons = m_prefs.GetBool("ShowSliderEditButtons", true);
     UI::SetSliderEditButtonsEnabled(m_showSliderEditButtons);

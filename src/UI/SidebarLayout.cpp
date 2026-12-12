@@ -13,6 +13,7 @@
 #include "UI/DebugLogPanel.h"
 #include "UI/DevicePanel.h"
 #include "UI/IconsFontAwesome6.h"
+#include "UI/InputDisplayWidgets.h"
 #include "UI/SettingsPanel.h"
 
 #if defined(__linux__)
@@ -609,6 +610,10 @@ void DrawSidebarLayout(SidebarContext& ctx)
             }
 
             ImGui::Separator();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Input names");
+            ImGui::SameLine();
+            InputDisplay::DrawStyleSwitch("##inputNamesDevices");
             for (auto& dev : devices)
                 DrawDeviceItem(dev, ctx.deviceManager, ctx.prefs, ctx.show_named_inputs);
             break;

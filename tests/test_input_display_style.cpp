@@ -49,3 +49,41 @@ TEST(InputDisplayStyle, LabelsAreDistinct) {
     EXPECT_STRNE(StyleLabel(Style::Icon), StyleLabel(Style::MappingName));
     EXPECT_STRNE(StyleLabel(Style::MappingName), StyleLabel(Style::SdlName));
 }
+
+TEST(InputDisplayStyle, AxisTextFollowsStyle) {
+    EXPECT_EQ(AxisText(Style::SdlName, "Left Stick X", 0), "Axis 0");
+    EXPECT_EQ(AxisText(Style::MappingName, "Left Stick X", 0), "Left Stick X");
+    EXPECT_EQ(AxisText(Style::Icon, "Left Stick X", 0), "Left Stick X");
+    EXPECT_EQ(AxisText(Style::MappingName, "", 2), "Axis 2");
+}
+
+TEST(InputDisplayStyle, HatTextFollowsStyle) {
+    EXPECT_EQ(HatText(Style::SdlName, "D-Pad", 0, "Up"), "Hat 0 Up");
+    EXPECT_EQ(HatText(Style::MappingName, "D-Pad", 0, "Up"), "D-Pad Up");
+    EXPECT_EQ(HatText(Style::Icon, "", 1, "Left"), "Hat 1 Left");
+}
+
+TEST(InputDisplayStyle, AxisAndHatTooltipsShowTheOtherForms) {
+    EXPECT_EQ(AxisTooltip(Style::Icon, "Left Stick X", 0), "Left Stick X (mapping name)\nAxis 0 (SDL name)");
+    EXPECT_EQ(AxisTooltip(Style::SdlName, "Left Stick X", 0), "Left Stick X (mapping name)");
+    EXPECT_EQ(AxisTooltip(Style::MappingName, "Left Stick X", 0), "Axis 0 (SDL name)");
+    EXPECT_EQ(HatTooltip(Style::Icon, "D-Pad", 0, "Up"), "D-Pad Up (mapping name)\nHat 0 Up (SDL name)");
+    EXPECT_EQ(HatTooltip(Style::MappingName, "D-Pad", 0, "Up"), "Hat 0 Up (SDL name)");
+}
+
+TEST(InputDisplayStyle, SetStyleCallsHookOnlyOnChange) {
+    int calls = 0;
+    Style last = Style::Icon;
+    CurrentStyle() = Style::Icon;
+    StyleChangedHook() = [&](Style s) { ++calls; last = s; };
+    SetStyle(Style::Icon);        // unchanged
+    EXPECT_EQ(calls, 0);
+    SetStyle(Style::SdlName);
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(last, Style::SdlName);
+    EXPECT_EQ(CurrentStyle(), Style::SdlName);
+    StyleChangedHook() = nullptr;
+    SetStyle(Style::MappingName); // no hook set: must not crash
+    EXPECT_EQ(CurrentStyle(), Style::MappingName);
+    CurrentStyle() = Style::Icon;
+}

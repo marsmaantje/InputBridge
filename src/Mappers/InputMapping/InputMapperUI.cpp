@@ -14,6 +14,7 @@
 #include "Protocols/ProtocolRegistry.h"
 #include "UI/EditableSlider.h"
 #include "UI/InputDisplayStyle.h"
+#include "UI/InputDisplayWidgets.h"
 #include "UI/InputLabelProvider.h"
 
 #include "imgui.h"
@@ -32,11 +33,11 @@ using SC = InputSource::SensorChannel;
 
 // Axis/button text for the source pickers. Only the 3Dconnexion bridge has
 // real names; every other device keeps the plain numbered label.
-std::string AxisDisplayName(const std::string& deviceName, int axis) {
-    if (InputBridge::SpaceMouse::IsBridgeDeviceName(deviceName))
+std::string AxisDisplayName(const DeviceState& dev, int axis) {
+    if (InputBridge::SpaceMouse::IsBridgeDeviceName(dev.name))
         if (const char* n = InputBridge::SpaceMouse::BridgeAxisName(axis))
             return n;
-    return "Axis " + std::to_string(axis);
+    return InputDisplay::AxisText(InputDisplay::CurrentStyle(), InputLabelProvider::GetAxisLabel(dev, axis).name, axis);
 }
 
 // Button text for combos and the preview, following the user's input display
@@ -383,7 +384,7 @@ void InputMapperUI::DrawAxisCombo(const std::string& id, InputSource& src, const
     } else if (src.instance_id != 0) {
         for (const auto& d : m_DeviceManager.GetDevices())
             if (d.instance_id == src.instance_id) {
-                preview = d.name + " - " + AxisDisplayName(d.name, src.axisIndex);
+                preview = d.name + " - " + AxisDisplayName(d, src.axisIndex);
                 break;
             }
     }
@@ -410,9 +411,12 @@ void InputMapperUI::DrawAxisCombo(const std::string& id, InputSource& src, const
         // -- Regular device axes -----------------------------------------
         for (const auto& dev : m_DeviceManager.GetDevices())
             for (int i = 0; i < dev.num_axes; ++i) {
-                std::string lbl = dev.name + " - " + AxisDisplayName(dev.name, i);
+                std::string lbl = dev.name + " - " + AxisDisplayName(dev, i);
                 bool sel = src.sensorChannel == SC::None && src.instance_id == dev.instance_id && src.axisIndex == i;
-                if (ImGui::Selectable(lbl.c_str(), sel)) {
+                const InputLabel axisLabel = InputLabelProvider::GetAxisLabel(dev, i);
+                const bool axisPicked = InputDisplay::SelectableWithIcon(lbl, &axisLabel.icon, sel, dev.instance_id * 1000 + i);
+                ImGui::SetItemTooltip("%s", InputDisplay::AxisTooltip(InputDisplay::CurrentStyle(), axisLabel.name, i).c_str());
+                if (axisPicked) {
                     src.deviceGuid = DeviceManager::GetDeviceGUIDString(dev);
                     src.instance_id = dev.instance_id;
                     src.axisIndex = i;
@@ -558,11 +562,16 @@ void InputMapperUI::DrawButtonInputCombo(const char* comboId, SDL_JoystickID ins
                                           int* hat_index, int* hat_mask, InputSource::SensorChannel* sensor_channel,
                                           bool& changed) {
     std::string preview = "None";
+    DeviceIcon previewIcon;
     if (instance_id != 0) {
         if (button_index != -1) {
             preview = InputDisplay::SdlButtonName(button_index);
             for (const auto& d : m_DeviceManager.GetDevices())
-                if (d.instance_id == instance_id) { preview = ButtonDisplayName(d, button_index); break; }
+                if (d.instance_id == instance_id) {
+                    preview = ButtonDisplayName(d, button_index);
+                    previewIcon = InputLabelProvider::GetButtonLabel(d, button_index).icon;
+                    break;
+                }
         } else if (hat_index && *hat_index != -1 && hat_mask) {
             preview = "Hat " + std::to_string(*hat_index);
             if (*hat_mask & SDL_HAT_UP) preview += " Up";
@@ -577,7 +586,7 @@ void InputMapperUI::DrawButtonInputCombo(const char* comboId, SDL_JoystickID ins
     }
 
     ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::BeginCombo(comboId, preview.c_str())) {
+    if (InputDisplay::BeginComboWithIcon(comboId, preview, &previewIcon)) {
         if (ImGui::Selectable("None", button_index == -1 && (!hat_index || *hat_index == -1) &&
                                            (!sensor_channel || *sensor_channel == SC::None))) {
             button_index = -1;
@@ -593,7 +602,8 @@ void InputMapperUI::DrawButtonInputCombo(const char* comboId, SDL_JoystickID ins
             if (dev && dev->joystick) {
                 for (int i = 0; i < dev->num_buttons; ++i) {
                     bool sel = (button_index == i);
-                    const bool picked = ImGui::Selectable(ButtonDisplayName(*dev, i).c_str(), sel);
+                    const InputLabel btnLabel = InputLabelProvider::GetButtonLabel(*dev, i);
+                    const bool picked = InputDisplay::SelectableWithIcon(ButtonDisplayName(*dev, i), &btnLabel.icon, sel, i);
                     ImGui::SetItemTooltip("%s", ButtonDisplayTooltip(*dev, i).c_str());
                     if (picked) {
                         button_index = i;
@@ -611,7 +621,13 @@ void InputMapperUI::DrawButtonInputCombo(const char* comboId, SDL_JoystickID ins
                         } dirs[] = {{SDL_HAT_UP, "Up"}, {SDL_HAT_DOWN, "Down"}, {SDL_HAT_LEFT, "Left"}, {SDL_HAT_RIGHT, "Right"}};
                         for (auto& d : dirs) {
                             bool sel = (*hat_index == i && *hat_mask == d.mask);
-                            if (ImGui::Selectable(("Hat " + std::to_string(i) + " " + d.name).c_str(), sel)) {
+                            const InputLabel hatLabel = InputLabelProvider::GetHatLabel(*dev, i, static_cast<uint8_t>(d.mask));
+                            const bool hatPicked = InputDisplay::SelectableWithIcon(
+                                InputDisplay::HatText(InputDisplay::CurrentStyle(), hatLabel.name, i, d.name),
+                                &hatLabel.icon, sel, 100000 + i * 16 + d.mask);
+                            ImGui::SetItemTooltip("%s", InputDisplay::HatTooltip(
+                                InputDisplay::CurrentStyle(), hatLabel.name, i, d.name).c_str());
+                            if (hatPicked) {
                                 button_index = -1;
                                 *hat_index = i;
                                 *hat_mask = d.mask;
@@ -686,6 +702,12 @@ void InputMapperUI::DrawMappingContent() {
     }
     MappingProfile& profile = *profilePtr;
     bool changed = false;
+
+    // How inputs are named in the lists below (same setting as in Settings).
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Input names");
+    ImGui::SameLine();
+    InputDisplay::DrawStyleSwitch("##inputNamesInputPane");
 
     // -- Active Protocol Selection (top of page) -------------------------------
     bool oscActive = !OSCServer::GetInstance().GetOutputDefinitionId().empty();

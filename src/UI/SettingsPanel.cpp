@@ -343,13 +343,8 @@ void DrawSettingsContent(float&              user_ui_scale,
         if (ImGui::BeginCombo("Input Display", InputDisplay::StyleLabel(style))) {
             for (int i = 0; i < InputDisplay::kStyleCount; ++i) {
                 const auto s = static_cast<InputDisplay::Style>(i);
-                if (ImGui::Selectable(InputDisplay::StyleLabel(s), s == style)) {
-                    style = s;
-                    show_named_inputs = (s != InputDisplay::Style::SdlName);
-                    prefs.SetInt("InputDisplayStyle", i);
-                    prefs.SetBool("ShowNamedInputs", show_named_inputs);
-                    prefs.Save();
-                }
+                if (ImGui::Selectable(InputDisplay::StyleLabel(s), s == style))
+                    InputDisplay::SetStyle(s); // saved by the hook set in Application
             }
             ImGui::EndCombo();
         }
