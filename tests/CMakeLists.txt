@@ -225,3 +225,9 @@ target_include_directories(test_mapped_fields PRIVATE ${IB_SRC})
 target_link_libraries(test_mapped_fields PRIVATE GTest::gtest_main SDL3::SDL3)
 gtest_discover_tests(test_mapped_fields)
 
+# test_dpad_glyphs ───────────────────────────────────────────────────────────────
+add_executable(test_dpad_glyphs test_dpad_glyphs.cpp)
+target_include_directories(test_dpad_glyphs PRIVATE ${IB_SRC})
+target_compile_definitions(test_dpad_glyphs PRIVATE IB_FONTS_DIR="${CMAKE_SOURCE_DIR}/fonts/Kenney")
+target_link_libraries(test_dpad_glyphs PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_dpad_glyphs)
