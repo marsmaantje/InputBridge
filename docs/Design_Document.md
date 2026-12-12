@@ -1,6 +1,6 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.13.0 · revision 3 (reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
+Design document · app version 0.13.0 · revision 6 (stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
@@ -85,7 +85,7 @@ Each stage lists tasks as `[ ]` (open). A task marked **(test)** adds or extends
 
 | Stage | Feedback | Size | Status |
 | --- | --- | --- | --- |
-| 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | Not started |
+| 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | In progress: code written, new unit tests pass, not yet seen in the running app |
 | 2. Input display styles, icons and tooltips | 2a, 2b, 2c | M | Not started |
 | 3. Haptic command reference | 3 | M | Not started |
 | 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 12 | M to L | Not started |
@@ -93,6 +93,15 @@ Each stage lists tasks as `[ ]` (open). A task marked **(test)** adds or extends
 | 6. Editable field and category catalog | 5, 6, 7, 8 | L | Not started |
 | 7. Application icon | 4 | M | Not started |
 | 8. Quality gates and release | all | S | Not started |
+
+### 4b. Stage 1 work done so far (12 December 2026)
+
+Changes are in the repository clone and in `InputBridge_stage1.patch` (apply with `git apply`). What was checked: the new `tests/test_output_range.cpp` (9 cases) compiles and passes with g++ and googletest 1.14; the four changed source files pass a g++ syntax check against Dear ImGui, SDL3 and nlohmann json headers, with liblo replaced by a stand-in header. What was not checked: a full CMake build (the sandbox has no cmake, and the `lib/` submodules are empty), the other test files, and the UI in a running app. The layout changes in particular need a look on screen.
+
+- `OutputRange.h` (new): `ApplyOutputRange` and the bounds function moved out of `InputSignalProcessing.cpp`, so tests use the real code. Ids 6 (`0..-1`) and 7 (`1..-1`) appended; stored ids 0 to 5 unchanged.
+- `InputMapperUI.cpp`: the min <= max swap is gone, an "inverted" marker shows when min > max, the Range combo lists the new presets next to the old ones (display order differs from the stored ids), weight typing accepts -10 to 10, the weight column is 150 px, and the Inv, DZ, Range and Min/Max items wrap inside their column instead of running past it.
+- `EditableSlider.cpp/.h`: the slider is shortened so the pen button stays inside the cell; new optional typed range arguments.
+- Side effect to know: a profile saved with range 6 or 7 and opened in 0.13.0 falls back to `-1..1` (unknown ids use the default).
 
 ### 4a. Remaining work to completion (12 December 2026)
 
@@ -107,20 +116,20 @@ Feedback 10 and 9. Two small fixes that unblock the channel mix, the first thing
 Typing a weight (10):
 
 - [ ] Reproduce on the Input page (confirmed by the reporter: no pen button on the weight sliders) at the default window width and ui scale, and with `Slider Edit Buttons` on and off.
-- [ ] Audit every table and row on the Input page for widgets that ignore their column: list each `SetNextItemWidth(-FLT_MIN)`, fixed width or `SameLine` that is wider than the cell (combos with a button after them, the range min/max fields, delete buttons, the sensor and channel mix rows). Fix them with one layout helper that takes the cell width, subtracts the trailing buttons and clamps, instead of per-site numbers.
-- [ ] In `EditableSlider.cpp` reserve the pen button width in the slider width (use `-(penWidth + ItemSpacing.x)` instead of `-FLT_MIN` at the call sites, or let `UI::SliderFloat` do it when the remaining width is negative). Fixing it in the widget covers every table that uses it.
+- [ ] (partly done: the weight rows and the Inv, DZ, Range, Min and Max row now wrap; the other tables still to audit) Audit every table and row on the Input page for widgets that ignore their column: list each `SetNextItemWidth(-FLT_MIN)`, fixed width or `SameLine` that is wider than the cell (combos with a button after them, the range min/max fields, delete buttons, the sensor and channel mix rows). Fix them with one layout helper that takes the cell width, subtracts the trailing buttons and clamps, instead of per-site numbers.
+- [x] In `EditableSlider.cpp` reserve the pen button width in the slider width (use `-(penWidth + ItemSpacing.x)` instead of `-FLT_MIN` at the call sites, or let `UI::SliderFloat` do it when the remaining width is negative). Fixing it in the widget covers every table that uses it.
 - [ ] Check the result at narrow window widths, at the smallest and largest UI scale, and with the sidebar open and collapsed.
-- [ ] Widen the weight column or make it resizable with a sensible minimum (`WidthFixed 120` is the cause of the clip).
-- [ ] Let a typed weight go beyond the slider range (the slider keeps -2 to 2 for dragging; typing accepts a wider range, for example -10 to 10, with a warning colour past 2). Today a typed value is clamped to the slider range.
+- [x] Widen the weight column (done: 150 px; resizable not done) with a sensible minimum (`WidthFixed 120` is the cause of the clip).
+- [x] Let a typed weight go beyond the slider range (the slider keeps -2 to 2 for dragging; typing accepts a wider range, for example -10 to 10, with a warning colour past 2). Today a typed value is clamped to the slider range.
 - [ ] Show the Ctrl+Click hint in the slider tooltip.
 
 Inverted output range (9):
 
-- [ ] Remove the min <= max swap in the custom range block of `DrawAxisCombo`. `ApplyOutputRange` already computes `min + (r + 1) / 2 * (max - min)`, which inverts correctly when min > max.
-- [ ] Show an "inverted" marker next to the Min and Max fields when min > max, so a mistyped drag is visible instead of blocked.
-- [ ] Add presets `0..-1` and `1..-1` to the Range combo (append, never reorder: `outputRange` is stored as an index in profiles).
+- [x] Remove the min <= max swap in the custom range block of `DrawAxisCombo`. `ApplyOutputRange` already computes `min + (r + 1) / 2 * (max - min)`, which inverts correctly when min > max.
+- [x] Show an "inverted" marker next to the Min and Max fields when min > max, so a mistyped drag is visible instead of blocked.
+- [x] Add presets `0..-1` and `1..-1` to the Range combo (append, never reorder: `outputRange` is stored as an index in profiles).
 - [ ] Document the current workarounds in the tooltip: a weight of -1 on a `0..1` source, or Inv with the `-1..0` preset (invert runs before the range in `ProcessAxis`, so raw min gives 0 and raw max gives -1).
-- [ ] **(test)** `ApplyOutputRange` with min > max, with each preset, and the Inv plus preset combination. If the function is not reachable from the tests (it is in an anonymous namespace), move it to `InputSignalProcessing.h`.
+- [x] **(test)** `ApplyOutputRange` with min > max, with each preset, and the Inv plus preset combination. If the function is not reachable from the tests (it is in an anonymous namespace), move it to `InputSignalProcessing.h`.
 - [ ] **(test)** A profile with min > max saves and loads unchanged (`range_min`, `range_max`).
 
 ### Stage 2: input names, icons and tooltips (M)
@@ -171,20 +180,21 @@ What the tab shows (12, 1a):
 - Every message the app sends and receives, on both transports, with a direction marker (`out` or `in`).
 - Grouped by client IP, then by path (OSC path or WebSocket key or effect name). A group holds one row per path; later messages for a path only update that row's values, they do not add rows. For OSC the client is the sender host and port of a received message and the destination host and port of a sent one. For WebSocket it is the connected client's address.
 - Each row shows the current value(s), the type string, a change counter, the time of the last message and the message rate. "Only update the values" means the value cell changes in place and flashes on change; there is no scrolling list.
-- Received messages are colour coded by whether they are known:
-  - Known: the path or key matches something the app handles, meaning an entry of the haptic table (`kHapticFields`, including the subchannel form `/haptic/<effect>/<slot>`) or a field path or WebSocket key in the active protocol definitions.
-  - Unknown: no match. These stay visible and are not dropped.
-  - Colour is never the only signal: each row also carries a small text badge (`known`, `unknown`) and a tooltip naming the match (for example "haptic rumble" or "field axis_x of the Resonite definition"), so the tab is readable with colour blindness and in a screenshot.
-  - Sent messages use a neutral colour, because the app built them from its own protocol and they are known by definition.
+- Received messages are colour coded in three states:
+  - **Active (green):** the path or key is handled right now: an entry of the haptic table (`kHapticFields`, including the subchannel form `/haptic/<effect>/<slot>`) or a field path or WebSocket key of the protocol definition that is active for that transport.
+  - **Inactive but known (orange):** the path or key belongs to something the app knows but that is not in use now: a field of a saved protocol definition that is not active, a catalog field the active definition does not enable, or a haptic path whose target is not set up (decided).
+  - **Unknown (red):** no match anywhere. These stay visible and are not dropped.
+  - Colour is never the only signal: each row also carries a small text badge (`active`, `inactive`, `unknown`) and a tooltip naming the match (for example "haptic rumble, target 0" or "field axis_x of the Steam Link definition, not active"), so the tab is readable with colour blindness and in a screenshot. The three colours need a check against both themes.
+  - Sent messages use a neutral colour, because the app built them from its own active protocol.
 - Controls: pause, clear, filter by IP or path text, show only in or only out, show only unknown, `Changing only` toggle (hides paths whose value has stopped changing), collapse an IP group, sort by name or last change.
 
 Tasks:
 
-- [ ] New sidebar entry `Network Debug`. Adding it shifts the later entries: check whether the selected page index is persisted in preferences and keep old values mapping to the right page.
+- [ ] New sidebar entries `Network Debug` and `Diagnostics` (decided: Diagnostics is its own entry). Adding it shifts the later entries: check whether the selected page index is persisted in preferences and keep old values mapping to the right page.
 - [ ] Capture points. Receive: the OSC handlers in `OSCServer` (`generic_handler`, `dynamic_field_handler`, `haptic_subchannel_handler`, the table handlers) and the inbound parse in `WebSocketServer`. Send: the OSC send path (`m_send_address`) and the WebSocket send and broadcast path. Each capture point pushes one record (transport, direction, peer host and port, path, type string, arguments, timestamp, known flag) to one small thread-safe store. The handlers run on the network threads and the UI on the main thread.
 - [ ] Capturing sent messages must not slow the send loop: the send path pushes a record only when the Network Debug tab or a debug flag is active, and does nothing otherwise. Sent messages go out at the input poll rate, so the same one-slot-per-path rule below is essential.
 - [ ] Store. A map from (transport, direction, peer, path) to the latest arguments, a change counter, the last change time and a message rate. No history beyond a short sparkline of recent values per entry, so memory stays bounded.
-- [ ] Known check. One engine-free function `ClassifyPath(transport, path, typeString, registry) -> {known, reason}`, shared with the stage 3 haptic table and `ProtocolRegistry`, so the colour coding and the real dispatch cannot disagree. Re-evaluate when the active protocol definitions change.
+- [ ] Known check. One engine-free function `ClassifyPath(transport, path, typeString, registry) -> {state: Active | InactiveKnown | Unknown, reason}`, shared with the stage 3 haptic table and `ProtocolRegistry`, so the colour coding and the real dispatch cannot disagree. "Active" must use the same lookup the dispatcher uses. Build an index of paths and keys over all saved definitions once and rebuild it when definitions or the active selection change, not per message.
 - [ ] Row detail on click: all arguments in full, the raw type string, the known reason, and a copy button for the path and for a ready-to-send test message.
 - [ ] Values of a type the viewer does not know (blobs, strings) are shown as the type plus a short text; a malformed message never crashes the UI.
 - [ ] Bound the store (maximum peers and paths, the oldest quiet entry is dropped) so a port scan or a noisy sender cannot grow it without limit. Show a notice when an entry was dropped.
@@ -193,7 +203,7 @@ Tasks:
 
 Diagnostics (1b):
 
-- [ ] Add a sidebar entry `Diagnostics` (or a tab inside the Network Debug page, question 1) and move the existing outbound preview there (`GetOutputPreview`: OSC or WebSocket view, active definition, analog, digital, analog-to-digital and channel mix values). Leave a one line link at the bottom of the Input pane or a collapsed copy.
+- [ ] Add the `Diagnostics` sidebar entry (its own entry, not a tab of Network Debug) and move the existing outbound preview there (`GetOutputPreview`: OSC or WebSocket view, active definition, analog, digital, analog-to-digital and channel mix values). Leave a one line link at the bottom of the Input pane or a collapsed copy.
 - [ ] Show which protocol view (OSC or WebSocket) is previewed and which definition each is bound to; the preview depends on `selectedProtocolView`.
 - [ ] Preview stays side effect free: `GetOutputPreview` never changes toggle or edge state today (see the comment in `OutputRuntimeUpdater.cpp`); keep that when it is called from a second page.
 
@@ -201,7 +211,7 @@ Tests:
 
 - [ ] **(test)** The store: latest value per (transport, direction, peer, path), change counter moves only when the value changes, filters, bounds and eviction, clear, concurrent push and read.
 - [ ] **(test)** The same path from two peers gives two rows; an in and an out message on the same path give two rows.
-- [ ] **(test)** `ClassifyPath`: every entry of the haptic table is known, subchannel paths are known, a field path of the active definition is known, a made up path is unknown, a protocol change flips the result.
+- [ ] **(test)** `ClassifyPath`: every entry of the haptic table with a target is Active, subchannel paths are Active, a field path of the active definition is Active, the same path in a non-active saved definition is InactiveKnown, a made up path is Unknown, and switching the active definition flips Active and InactiveKnown without a restart.
 - [ ] **(test)** Capture is off by default and sending with capture off creates no records.
 - [ ] **(test)** `GetOutputPreview` called twice in a row leaves `digitalToggleStates` unchanged.
 
@@ -298,7 +308,7 @@ Feedback 4. Needs art; the code work is packaging.
 
 ## 6. Open questions
 
-1. **Network Debug tab (1a, 12) and Diagnostics (1b).** Resolved: one tab for OSC and WebSocket, sent and received, grouped by client IP and path, values updating in place, received messages coloured known or unknown. Still open: is Diagnostics (the moved outbound preview, 1b) its own sidebar entry or a second tab on the Network Debug page? Is "known" only what the app handles (haptic table and active protocol fields), or should fields of every saved definition count?
+1. **Network Debug tab (1a, 12) and Diagnostics (1b).** Resolved: one Network Debug tab for OSC and WebSocket, sent and received, grouped by client IP and path, values updating in place; received messages are green (active), orange (known but inactive, including a haptic path with no target set up) or red (unknown); Diagnostics is its own sidebar entry. Nothing open.
 2. **Input styles (2b).** Resolved: Icon, Mapping name and SDL name, switchable, tooltip shows the other two. Still open: for a plain joystick SDL has no name, so the SDL style would show only `B0`; is that acceptable? Also, should the style be one global setting or one per pane?
 3. **Edit Field (5).** An `Edit` button exists for custom fields. Ask whether the field in question was a built-in one (then 6b is the answer) or a custom one (then the button is hard to see).
 4. **Typing weights (10).** Resolved: the pen button is missing on the Input page weight sliders, and other elements there overflow their columns too (stage 1 now covers all of them). Still open: which other elements the reporter saw, so the audit has a starting list.
