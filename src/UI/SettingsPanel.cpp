@@ -2,6 +2,7 @@
 
 #include "UI/EditableSlider.h"
 #include "UI/FontManager.h"
+#include "UI/InputDisplayStyle.h"
 #include "UI/IconsFontAwesome6.h"
 #include "UI/ThemeManager.h"
 #include "Devices/DeviceManager.h"
@@ -334,15 +335,32 @@ void DrawSettingsContent(float&              user_ui_scale,
             "no longer move focus or activate UI controls.\n"
             "Text input fields are unaffected.");
 
-    if (ImGui::Checkbox("Named Inputs", &show_named_inputs)) {
-        prefs.SetBool("ShowNamedInputs", show_named_inputs);
-        prefs.Save();
+    {
+        // How inputs are named: Icon, Mapping name ("Cross") or SDL name ("B0").
+        // The tooltip of every input shows the other forms.
+        InputDisplay::Style& style = InputDisplay::CurrentStyle();
+        ImGui::SetNextItemWidth(180.0f);
+        if (ImGui::BeginCombo("Input Display", InputDisplay::StyleLabel(style))) {
+            for (int i = 0; i < InputDisplay::kStyleCount; ++i) {
+                const auto s = static_cast<InputDisplay::Style>(i);
+                if (ImGui::Selectable(InputDisplay::StyleLabel(s), s == style)) {
+                    style = s;
+                    show_named_inputs = (s != InputDisplay::Style::SdlName);
+                    prefs.SetInt("InputDisplayStyle", i);
+                    prefs.SetBool("ShowNamedInputs", show_named_inputs);
+                    prefs.Save();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(
+                "How inputs are shown on the Devices tab and in the mapping lists:\n"
+                "  Icon: the controller glyph (name where there is none)\n"
+                "  Mapping name: the name used by mappings, e.g. Cross\n"
+                "  SDL name: the raw SDL index, e.g. B0\n"
+                "Hover an input to see the other forms.");
     }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "Show known input names (Left Stick X, A, D-Pad Up, \xe2\x80\xa6)\n"
-            "with matching controller icons where available.\n"
-            "Applies to the Raw Inputs tab for devices recognised as gamepads by SDL.");
 
     if (ImGui::Checkbox("Slider Edit Buttons", &show_slider_edit_buttons)) {
         prefs.SetBool("ShowSliderEditButtons", show_slider_edit_buttons);

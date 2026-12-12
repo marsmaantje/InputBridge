@@ -1,4 +1,5 @@
 #include "GenericVisualizer.h"
+#include "UI/InputDisplayStyle.h"
 #include "UI/InputLabelProvider.h"
 #include "Devices/Wiimote/WiimoteVirtualBridge.h"
 
@@ -192,6 +193,11 @@ void GenericVisualizer::Draw(const DeviceState &dev, bool m_showLabels) {
 
                 const bool pressed = SDL_GetJoystickButton(dev.joystick, i) != 0;
                 InputLabel lbl     = InputLabelProvider::GetButtonLabel(dev, i);
+                const std::string tip = InputDisplay::ButtonTooltip(
+                    InputDisplay::CurrentStyle(), lbl.name, i);
+                // Mapping-name style shows text instead of the glyph.
+                if (InputDisplay::CurrentStyle() == InputDisplay::Style::MappingName)
+                    lbl.icon = DeviceIcon{};
 
                 // -- Per-glyph / fallback-text size probe -------------------
                 // We must know the slot width *before* the wrap/SameLine
@@ -276,6 +282,7 @@ void GenericVisualizer::Draw(const DeviceState &dev, bool m_showLabels) {
                     // No icon - fall back to the short button name.
                     ImGui::TextColored(tint, "%s", lbl.name.c_str());
                 }
+                ImGui::SetItemTooltip("%s", tip.c_str());
             }
         } else {
             // Numbered compact mode (original layout)
@@ -287,6 +294,8 @@ void GenericVisualizer::Draw(const DeviceState &dev, bool m_showLabels) {
                     pressed ? ImVec4(0.0f, 1.0f, 0.0f, 1.0f)
                             : ImVec4(0.5f, 0.5f, 0.5f, 1.0f),
                     "B%d", i);
+                ImGui::SetItemTooltip("%s", InputDisplay::ButtonTooltip(
+                    InputDisplay::Style::SdlName, InputLabelProvider::GetButtonLabel(dev, i).name, i).c_str());
             }
         }
     }

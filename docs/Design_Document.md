@@ -1,6 +1,6 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.13.0 · revision 7 (new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
+Design document · app version 0.13.0 · revision 8 (stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
@@ -101,7 +101,7 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | Stage | Feedback | Size | Status |
 | --- | --- | --- | --- |
 | 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | In progress: code written, new unit tests pass, not yet seen in the running app |
-| 2. Input display styles, icons and tooltips | 2a, 2b, 2c | M | Not started |
+| 2. Input display styles, icons and tooltips | 2a, 2b, 2c | M | In progress: styles, setting, tooltips and Input pane names coded, new unit tests pass, glyphs in combos and axis/hat names still open, not seen in the running app |
 | 3. Haptic command reference | 3 | M | Not started |
 | 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Not started |
 | 5. Constant outputs | 11 | M | Not started |
@@ -118,6 +118,16 @@ Changes are in the repository clone and in `InputBridge_stage1.patch` (apply wit
 - `InputMapperUI.cpp`: the min <= max swap is gone, an "inverted" marker shows when min > max, the Range combo lists the new presets next to the old ones (display order differs from the stored ids), weight typing accepts -10 to 10, the weight column is 150 px, and the Inv, DZ, Range and Min/Max items wrap inside their column instead of running past it.
 - `EditableSlider.cpp/.h`: the slider is shortened so the pen button stays inside the cell; new optional typed range arguments.
 - Side effect to know: a profile saved with range 6 or 7 and opened in 0.13.0 falls back to `-1..1` (unknown ids use the default).
+
+### 4c. Stage 2 work done so far (12 December 2026)
+
+Same checks as 4b: the new `tests/test_input_display_style.cpp` (7 cases) compiles and passes with g++ and googletest 1.14, and the edited files pass a g++ syntax check against Dear ImGui, SDL3 and nlohmann json headers with liblo stubbed (`Application.cpp` shows two errors that do not come from these changes: the version macro that CMake defines, and the docking build of Dear ImGui). No full build and no run of the app.
+
+- `UI/InputDisplayStyle.h` (new): the three styles (Icon, Mapping name, SDL name), the text and tooltip formatting, the preference migration, and the process-wide current style. No ImGui or SDL, so it is tested directly.
+- Settings: the "Named Inputs" checkbox is replaced by an "Input Display" combo. It is stored as `InputDisplayStyle`; `ShowNamedInputs` is still written so an older build keeps working. A preference file without the new key migrates (checkbox on gives Icon, off gives SDL name).
+- Devices pane: every button gets a tooltip with the other forms (in numbered mode as well). Mapping name style draws text names instead of glyphs.
+- Input pane: the button dropdown rows and the closed combo show the name in the chosen style, with the same tooltip. SpaceMouse bridge names are unchanged. The old text `Button 0` is now `B0` in SDL style, to match the Devices pane.
+- Not done yet: glyphs inside combo rows (Icon style shows the mapping name there for now), axis and hat names in the Input pane, the quick switch on the Devices and Input panes, the mapped OSC field in the tooltip, and the SDL name for gamepads (the style shows the raw index `B0`, not SDL's own gamepad button name, question 2).
 
 ### 4a. Remaining work to completion (12 December 2026)
 
@@ -162,17 +172,17 @@ Three display styles for an input (from the reporter):
 
 The chosen style is drawn in the main text; the tooltip shows the other two, plus the raw index. Example: style Icon draws the glyph, the tooltip reads `Cross (mapping) · B0 (SDL)`.
 
-- [ ] A setting `input_display_style` (Icon, Mapping name, SDL name) in preferences, replacing the two-way `show_named_inputs` toggle. Migrate the old value: icons on becomes Icon, off becomes SDL name. Default stays Icon.
+- [x] A setting `input_display_style` (Icon, Mapping name, SDL name) in preferences, replacing the two-way `show_named_inputs` toggle. Migrate the old value: icons on becomes Icon, off becomes SDL name. Default stays Icon.
 - [ ] A quick switch for it: a small combo or cycle button at the top of the Devices pane and the Input pane, plus the entry in Settings, so the user can change it where they are looking (feedback: "you should be able to change the current displaying").
-- [ ] One formatting function, `FormatInput(dev, kind, index, style)` returning main text, optional glyph and tooltip text. It lives next to `InputLabelProvider` and is the only place that decides the three strings.
-- [ ] Devices pane: draw by style and hover tooltip on every button, hat direction and axis with the two other names and the raw index. Same tooltip in the numbered mode.
-- [ ] Input pane: make `ButtonDisplayName` in `InputMapperUI.cpp` call `FormatInput`, so the dropdown rows, the closed combo preview and the table cells follow the style. Fall back to `Button N` only for devices without bindings.
+- [x] (buttons only; axes and hats open) One formatting function, `FormatInput(dev, kind, index, style)` returning main text, optional glyph and tooltip text. It lives next to `InputLabelProvider` and is the only place that decides the three strings.
+- [x] (buttons only; hats and axes open) Devices pane: draw by style and hover tooltip on every button, hat direction and axis with the two other names and the raw index. Same tooltip in the numbered mode.
+- [x] Input pane: make `ButtonDisplayName` in `InputMapperUI.cpp` call `FormatInput`, so the dropdown rows, the closed combo preview and the table cells follow the style. Fall back to `Button N` only for devices without bindings.
 - [ ] Icon style inside combos: check that the Kenney font is pushed inside `BeginCombo` and the rows; keep row height constant so mixed icon and text rows do not jump.
 - [ ] Apply to the axis combo, the hat entries (`Hat 0 Up`), the button-to-analog table and the analog-to-digital table, so no combo is left with raw numbers.
 - [ ] The tooltip also lists the OSC field the input is currently mapped to, if any (cheap to add, and it answers "what is this B0 used for").
 - [ ] Keep the stored value unchanged (button index, hat index and mask); this stage changes display only.
-- [ ] **(test)** `FormatInput`: all three styles per controller family, joystick without bindings, SpaceMouse, Wii and Balance Board, tooltip contains the two other forms. The existing tests `test_classic_dpad_button_skip.cpp` and `test_spacemouse_protocol.cpp` show the pattern.
-- [ ] **(test)** Preference migration from `show_named_inputs`.
+- [x] (formatter only, no per-family cases yet) **(test)** `FormatInput`: all three styles per controller family, joystick without bindings, SpaceMouse, Wii and Balance Board, tooltip contains the two other forms. The existing tests `test_classic_dpad_button_skip.cpp` and `test_spacemouse_protocol.cpp` show the pattern.
+- [x] **(test)** Preference migration from `show_named_inputs`.
 
 ### Stage 3: haptic command reference (M)
 

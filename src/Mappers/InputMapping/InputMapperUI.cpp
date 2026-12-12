@@ -13,6 +13,8 @@
 #include "Protocols/ProtocolDefinition.h"
 #include "Protocols/ProtocolRegistry.h"
 #include "UI/EditableSlider.h"
+#include "UI/InputDisplayStyle.h"
+#include "UI/InputLabelProvider.h"
 
 #include "imgui.h"
 
@@ -37,10 +39,19 @@ std::string AxisDisplayName(const std::string& deviceName, int axis) {
     return "Axis " + std::to_string(axis);
 }
 
-std::string ButtonDisplayName(const std::string& deviceName, int button) {
-    if (InputBridge::SpaceMouse::IsBridgeDeviceName(deviceName))
-        return InputBridge::SpaceMouse::BridgeButtonName(deviceName, button);
-    return "Button " + std::to_string(button);
+// Button text for combos and the preview, following the user's input display
+// style (Settings). Bridge devices keep their own names.
+std::string ButtonDisplayName(const DeviceState& dev, int button) {
+    if (InputBridge::SpaceMouse::IsBridgeDeviceName(dev.name))
+        return InputBridge::SpaceMouse::BridgeButtonName(dev.name, button);
+    const InputDisplay::Style style = InputDisplay::CurrentStyle();
+    return InputDisplay::ButtonText(style, InputLabelProvider::GetButtonLabel(dev, button).name, button);
+}
+
+// Tooltip with the other forms of the same button (mapping name, SDL name).
+std::string ButtonDisplayTooltip(const DeviceState& dev, int button) {
+    return InputDisplay::ButtonTooltip(InputDisplay::CurrentStyle(),
+                                       InputLabelProvider::GetButtonLabel(dev, button).name, button);
 }
 
 struct SensorEntry {
@@ -549,9 +560,9 @@ void InputMapperUI::DrawButtonInputCombo(const char* comboId, SDL_JoystickID ins
     std::string preview = "None";
     if (instance_id != 0) {
         if (button_index != -1) {
-            preview = "Button " + std::to_string(button_index);
+            preview = InputDisplay::SdlButtonName(button_index);
             for (const auto& d : m_DeviceManager.GetDevices())
-                if (d.instance_id == instance_id) { preview = ButtonDisplayName(d.name, button_index); break; }
+                if (d.instance_id == instance_id) { preview = ButtonDisplayName(d, button_index); break; }
         } else if (hat_index && *hat_index != -1 && hat_mask) {
             preview = "Hat " + std::to_string(*hat_index);
             if (*hat_mask & SDL_HAT_UP) preview += " Up";
@@ -582,7 +593,9 @@ void InputMapperUI::DrawButtonInputCombo(const char* comboId, SDL_JoystickID ins
             if (dev && dev->joystick) {
                 for (int i = 0; i < dev->num_buttons; ++i) {
                     bool sel = (button_index == i);
-                    if (ImGui::Selectable(ButtonDisplayName(dev->name, i).c_str(), sel)) {
+                    const bool picked = ImGui::Selectable(ButtonDisplayName(*dev, i).c_str(), sel);
+                    ImGui::SetItemTooltip("%s", ButtonDisplayTooltip(*dev, i).c_str());
+                    if (picked) {
                         button_index = i;
                         if (hat_index) *hat_index = -1;
                         if (hat_mask) *hat_mask = 0;

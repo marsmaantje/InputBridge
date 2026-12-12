@@ -212,3 +212,9 @@ add_executable(test_output_range test_output_range.cpp)
 target_include_directories(test_output_range PRIVATE ${IB_SRC})
 target_link_libraries(test_output_range PRIVATE GTest::gtest_main)
 gtest_discover_tests(test_output_range)
+
+# test_input_display_style ───────────────────────────────────────────────────────
+add_executable(test_input_display_style test_input_display_style.cpp)
+target_include_directories(test_input_display_style PRIVATE ${IB_SRC})
+target_link_libraries(test_input_display_style PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_input_display_style)

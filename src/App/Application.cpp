@@ -20,6 +20,7 @@
 #include "Protocols/ProtocolRegistry.h"
 #include "UI/EditableSlider.h"
 #include "UI/FontManager.h"
+#include "UI/InputDisplayStyle.h"
 #include "UI/SidebarLayout.h"
 #include "UI/ThemeManager.h"
 #include "Utils/XdgDirs.h"
@@ -279,7 +280,18 @@ void Application::RestorePreferences()
     m_uiScale         = m_prefs.GetFloat(PrefKeys::UIScale,           1.3f);
     m_fontScale       = m_prefs.GetFloat(PrefKeys::FontScale,         1.0f);
     m_scaleWithWindow = m_prefs.GetBool(PrefKeys::ScaleWithWindow,    false);
-    m_showNamedInputs = m_prefs.GetBool("ShowNamedInputs",           false);
+    // Input display style (Icon / Mapping name / SDL name). Older preference
+    // files only have the "Named Inputs" checkbox: icons on = Icon, off = SDL name.
+    {
+        const bool legacy = m_prefs.GetBool("ShowNamedInputs", false);
+        const int stored  = m_prefs.GetInt("InputDisplayStyle", -1);
+        const InputDisplay::Style style = (stored >= 0)
+            ? InputDisplay::StyleFromInt(stored)
+            : InputDisplay::StyleFromLegacyNamedInputs(legacy);
+        InputDisplay::CurrentStyle() = style;
+        // The Devices pane draws glyphs/names unless the style is SDL name.
+        m_showNamedInputs = (style != InputDisplay::Style::SdlName);
+    }
     m_showSliderEditButtons = m_prefs.GetBool("ShowSliderEditButtons", true);
     UI::SetSliderEditButtonsEnabled(m_showSliderEditButtons);
     m_serverUpdateRate  = m_prefs.GetInt(PrefKeys::NetworkSection, PrefKeys::UpdateRate, 60);
