@@ -10,5 +10,6 @@
             "cwd": "${workspaceFolder}"
         }
     ],
-    "testMate.cpp.log.logpanel": true
+    "testMate.cpp.log.logpanel": true,
+    "dotrush.roslyn.projectOrSolutionFiles": []
 }

@@ -1,0 +1,333 @@
+# InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
+
+Design document · app version 0.13.0 · revision 3 (reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
+
+## 1. Purpose and scope
+
+InputBridge reads joystick, gamepad, steering wheel and flight stick input, streams it over OSC and WebSocket, and accepts haptic commands back. This document turns the user feedback received on 0.13.0 (eleven numbered items, 1a to 11) into stages with tasks, says what the source shows for each item, and gives the recommended order. It follows the layout of the Sledge2Resonite design documents.
+
+**Goals**
+
+- Make what the app already does discoverable: icons with their names, haptic paths and argument lists in the UI, previews where the work is done.
+- Remove the two input blockers found in the mapping tables (typing a weight, an inverted output range).
+- Replace the hardcoded field catalog with fields and categories the user can create, edit, delete and order.
+- Allow constant outputs that need no device input.
+- Keep new rules in engine-free classes that the existing GoogleTest suite can reach, so UI work does not need a window to be checked.
+
+**Non-goals (for now)**
+
+- New device families or new transports.
+- Changing the OSC or WebSocket wire formats that hosts such as Resonite and VRChat already use. Every stage keeps existing paths, field ids and profile files working.
+- Redesigning the visual theme.
+
+## 2. Architecture
+
+The parts of the app that the feedback touches:
+
+| Layer | Location | Responsibility | Engine-free |
+| --- | --- | --- | --- |
+| UI shell | `src/UI/SidebarLayout.cpp` | Sidebar entries (Devices 0, Input 1, Output 2, Network 3, Protocols 4, Settings 5, About 6, Debug Log 7) and the content switch | No |
+| Device panel and visualizers | `src/UI/DevicePanel.cpp`, `src/Visualizers/GenericVisualizer.cpp` | Device list, live buttons, axes, hats; icon mode or numbered `B0` mode (setting `show_named_inputs`) | No |
+| Labels and icons | `src/UI/InputLabelProvider.cpp`, `DeviceIconProvider.cpp`, `KenneyIcons.h` | Raw axis, button and hat index to a name and a Kenney glyph, per controller family | Partly |
+| Input mapper | `src/Mappers/InputMapping/` | Mapping UI (`InputMapperUI`), signal processing (`InputSignalProcessing`, includes `ApplyOutputRange` and the deadzone), runtime values and preview text (`OutputRuntimeUpdater`), profile store, field helpers (`ProtocolFieldUtils`) | Processing and runtime: yes, UI no |
+| Output mapper | `src/Mappers/OutputMapper.cpp` | Haptic targets: virtual id to physical device, effect checkboxes, queued haptic commands | No |
+| Network | `src/Network/` | `OSCServer` (liblo; table `kHapticFields` of path, type string and effect), `HapticDispatcher`, `HapticParser`, `WebSocketServer` | Dispatch and parsers: yes |
+| Protocols | `src/Protocols/` | `ProtocolRegistry` (built-in field catalog in `LoadBuiltinCatalog`, external `protocols/input_fields.json`, definitions), `ProtocolEditorWindow` | Registry: yes, editor no |
+| Packaging | `CMakeLists.txt`, `packaging/`, `resources/`, `org.inputbridge.InputBridge.yml` | Executable, Linux desktop file and icon, udev rules, install rules | n/a |
+| Tests | `tests/` | About 500 `TEST` cases in 17 files (a count of the macros, not a run), built with `-DBUILD_TESTS=ON` | n/a |
+
+**Design principles**
+
+1. Rules live in engine-free classes next to the processing code (`ApplyOutputRange`, field helpers, the haptic table) so they are tested without ImGui or SDL devices. The UI only draws the result.
+2. One source of truth per fact. The haptic path and argument list are written down once (today they are in `kHapticFields`, in two READMEs and in comments, and they disagree, see 3.3); the UI, the docs and the OSC registration read the same table.
+3. A change to a stored format is additive and versioned. Old profiles and protocol definitions load unchanged, and the backup manager (`BackupManager`) copies them before the first rewrite.
+4. A built-in is a shipped default, not a special kind of object. Only what is bound to code (haptic dispatch) stays fixed.
+
+## 3. Findings per feedback item
+
+### 3.1 Traceability
+
+| # | Feedback | What the source shows | Stage |
+| --- | --- | --- | --- |
+| 1a | Output pane lacks the OSC Output Preview of the Input pane | Clarified by the reporter: they want a new tab with a live receive viewer for OSC and WebSocket, grouped by sender and path, showing only the changing values. Nothing like it exists. `OSCServer` can read the sender of each message (`lo_message_get_source`, already used for its client log); `WebSocketServer` parses inbound client messages (haptics) but keeps no per-message record. The outbound preview (`GetOutputPreview`, drawn at the end of `InputMapperUI::DrawMappingContent`) stays a separate item, 1b | 4 |
+| 1b | Move the preview into its own Diagnostics pane | No such pane; sidebar has eight entries, `Debug Log` is the nearest | 4 |
+| 2a | `B0` becomes a PS X icon but has no tooltip saying it is `B0` | `GenericVisualizer` draws the glyph or, in numbered mode, `B%d`. The icon branch has no hover tooltip | 2 |
+| 2b | Device Input dropdown shows only `B0`, no PS X icon | The dropdown (`DrawButtonInputCombo`) uses `ButtonDisplayName`, which handles only SpaceMouse names and otherwise returns `"Button N"`. It never calls `InputLabelProvider`. Clarified by the reporter: an input must be showable as an SDL name, a mapping name or an icon, switchable, with the tooltip showing the other two (stage 2). The Devices pane has only a two-way switch today (`show_named_inputs`: icons or numbered) | 2 |
+| 2c | The two together are worse | Same cause: the name the user sees in the list cannot be matched to the icon or number in the Devices pane | 2 |
+| 3 | Rumble path and command syntax only in the source | Table `kHapticFields` in `OSCServer.cpp` is the only complete list. The two READMEs partly disagree with it (3.3). No part of the UI shows a path or an argument list for the receive side | 3 |
+| 4 | An icon for the executable | No `.ico`, `.icns` or `.rc` in the repository. Linux builds write a generated placeholder SVG (the letters "IB" on grey) from `CMakeLists.txt`. `resources/inputbridge.desktop` says `Icon=inputbridge` while the generated one says `org.inputbridge.InputBridge` | 7 |
+| 5 | An "Edit Field" button in Protocols | An `Edit` button already exists, but only for custom fields (`!fd.isBuiltIn`), small, after the `X` button. Built-in fields cannot be edited. Whether the reporter looked at a built-in field is question 3 | 6 |
+| 6 | A "Create Category" button | Rename, Delete, Merge and Hide/Show Category buttons exist. A category exists only as a string on a field (the editor builds its list from the fields), so an empty category cannot exist and there is nothing to create | 6 |
+| 7 | Move away from hardcoded fields like `btn_weapon_main` | About 100 `addOut` and `addIn` calls in `ProtocolRegistry::LoadBuiltinCatalog`. External `input_fields.json` adds fields but cannot change or remove built-ins | 6 |
+| 8 | Alphabetize fields or give them a number | Categories are sorted (`std::sort` in `DrawFieldTable`). Fields inside a category keep catalog order. The Input pane lists fields in the order of the protocol definition (`GetEnabledFields`). No order value exists | 6 |
+| 9 | Channel mix range cannot go from 0 to -1; workaround: negative weights | The custom range code forces min <= max after every drag (`InputMapperUI.cpp`, the block after `##rangeMax`). `ApplyOutputRange` itself is linear and would accept min > max. The preset `-1..0` maps raw -1 to -1 and raw +1 to 0, which is not "0 to -1" | 1 |
+| 10 | A number cannot be typed into weights | Confirmed by the reporter: the weight sliders on the Input page show no edit pen button, and not all elements on that page respect the column wrap. In the code the weight slider is `UI::SliderFloat` with width `-FLT_MIN` in a 120 pixel column; the pen button of `EditableSlider` is drawn after it with `SameLine`, so it falls outside the column and is clipped. The same pattern (full-width widget plus a `SameLine` item) is the likely cause of the other overflowing elements. Ctrl+Click still works but is not discoverable. Typed values are also clamped to the slider range (-2 to 2) | 1 |
+| 11 | A constant value without a button press | The original wording was "whether an arbitrary number or just a simple ConnectionEstablished bool"; both examples come from the feedback, not from the app (see question 5). No source for one. Analog fields with no bound input are skipped; button overrides need a device (`instance_id != 0`); digital fields come only from button or analog-to-digital mappings | 5 |
+| 12 | New request: an OSC and WebSocket debug tab that shows all sent and received messages, grouped by client IP and path with only the values updating, and received messages colour coded by whether they are known | Nothing like it exists. The nearest things are the `Debug Log` page (text lines, no grouping) and the `Recv:` lines in the OSC log. Sent messages are built in `OSCServer` and `WebSocketServer` and are not recorded anywhere; received messages carry their sender (`lo_message_get_source` for OSC). "Known" can be decided from data the app already has: the haptic table (`kHapticFields`) and the field paths and WebSocket keys of the active protocol definitions. This request contains 1a, so both are planned as one tab in stage 4 | 4 |
+
+### 3.2 Order inside a stage
+
+Each stage lists tasks as `[ ]` (open). A task marked **(test)** adds or extends a unit test in `tests/`.
+
+### 3.3 Documentation that disagrees with the source (found while reading, feeds stage 3)
+
+| Topic | `README.md` | `protocols/README.md` | Source (`OSCServer.cpp`, `HapticDispatcher.cpp`) |
+| --- | --- | --- | --- |
+| DualSense trigger path | `/haptic/dualsense_trigger_{left\|right}_{effect}` | not listed | `/haptic/dualsense/trigger/{left\|right}/{effect}` (the old name is only the WebSocket key) |
+| Rumble arguments | `iiffi`: id, slot, low, high, duration | id, low, high, duration (no slot) | `iiffi`, five arguments required, slot is argument 2 |
+| Subchannel path `/haptic/rumble/0` | "encode the slot in the URL" | same | The path only makes the address unique for hosts that deliver one message per path per frame. The slot argument is still required and is the one used (comment in `haptic_subchannel_handler`) |
+| Periodic | `iiififfii` | different order, 8 arguments | `iiififfii` (new) and `iififfii` (legacy, no wave type) |
+| Condition | `iiiffffffi`: ..., right_sat, left_sat, right_coeff, left_coeff, deadband, center, duration | type, L_coeff, R_coeff, L_sat, R_sat, ... | the README order |
+| DualSense `off` | not listed | not listed | type string `i` in the table, comment in the registry says no arguments |
+| Xbox impulse trigger | not listed | not listed | `/haptic/xbox/trigger`, `iiii` |
+
+## 4. Current progress
+
+| Stage | Feedback | Size | Status |
+| --- | --- | --- | --- |
+| 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | Not started |
+| 2. Input display styles, icons and tooltips | 2a, 2b, 2c | M | Not started |
+| 3. Haptic command reference | 3 | M | Not started |
+| 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 12 | M to L | Not started |
+| 5. Constant outputs | 11 | M | Not started |
+| 6. Editable field and category catalog | 5, 6, 7, 8 | L | Not started |
+| 7. Application icon | 4 | M | Not started |
+| 8. Quality gates and release | all | S | Not started |
+
+### 4a. Remaining work to completion (12 December 2026)
+
+Everything. Questions 1 to 5 (section 6) are partly answered; the open parts do not block stages 1 to 3.
+
+## 5. Recommended stages
+
+### Stage 1: weight entry, page layout and inverted ranges (S to M)
+
+Feedback 10 and 9. Two small fixes that unblock the channel mix, the first thing a user of the feature meets.
+
+Typing a weight (10):
+
+- [ ] Reproduce on the Input page (confirmed by the reporter: no pen button on the weight sliders) at the default window width and ui scale, and with `Slider Edit Buttons` on and off.
+- [ ] Audit every table and row on the Input page for widgets that ignore their column: list each `SetNextItemWidth(-FLT_MIN)`, fixed width or `SameLine` that is wider than the cell (combos with a button after them, the range min/max fields, delete buttons, the sensor and channel mix rows). Fix them with one layout helper that takes the cell width, subtracts the trailing buttons and clamps, instead of per-site numbers.
+- [ ] In `EditableSlider.cpp` reserve the pen button width in the slider width (use `-(penWidth + ItemSpacing.x)` instead of `-FLT_MIN` at the call sites, or let `UI::SliderFloat` do it when the remaining width is negative). Fixing it in the widget covers every table that uses it.
+- [ ] Check the result at narrow window widths, at the smallest and largest UI scale, and with the sidebar open and collapsed.
+- [ ] Widen the weight column or make it resizable with a sensible minimum (`WidthFixed 120` is the cause of the clip).
+- [ ] Let a typed weight go beyond the slider range (the slider keeps -2 to 2 for dragging; typing accepts a wider range, for example -10 to 10, with a warning colour past 2). Today a typed value is clamped to the slider range.
+- [ ] Show the Ctrl+Click hint in the slider tooltip.
+
+Inverted output range (9):
+
+- [ ] Remove the min <= max swap in the custom range block of `DrawAxisCombo`. `ApplyOutputRange` already computes `min + (r + 1) / 2 * (max - min)`, which inverts correctly when min > max.
+- [ ] Show an "inverted" marker next to the Min and Max fields when min > max, so a mistyped drag is visible instead of blocked.
+- [ ] Add presets `0..-1` and `1..-1` to the Range combo (append, never reorder: `outputRange` is stored as an index in profiles).
+- [ ] Document the current workarounds in the tooltip: a weight of -1 on a `0..1` source, or Inv with the `-1..0` preset (invert runs before the range in `ProcessAxis`, so raw min gives 0 and raw max gives -1).
+- [ ] **(test)** `ApplyOutputRange` with min > max, with each preset, and the Inv plus preset combination. If the function is not reachable from the tests (it is in an anonymous namespace), move it to `InputSignalProcessing.h`.
+- [ ] **(test)** A profile with min > max saves and loads unchanged (`range_min`, `range_max`).
+
+### Stage 2: input names, icons and tooltips (M)
+
+Feedback 2a, 2b, 2c. The Devices pane and the Input pane must name the same input the same way, and the user chooses how.
+
+Three display styles for an input (from the reporter):
+
+| Style | Example (PlayStation pad, button 0) | Source |
+| --- | --- | --- |
+| Icon | the PS X glyph | `InputLabelProvider` glyph, Kenney font |
+| Mapping name | `Cross` | `InputLabelProvider` name for the controller family (the name InputBridge's own mapping uses) |
+| SDL name | what SDL reports for the input (for a gamepad its button identifier or label; for a plain joystick SDL gives no name, so the raw index `B0`) | SDL |
+
+The chosen style is drawn in the main text; the tooltip shows the other two, plus the raw index. Example: style Icon draws the glyph, the tooltip reads `Cross (mapping) · B0 (SDL)`.
+
+- [ ] A setting `input_display_style` (Icon, Mapping name, SDL name) in preferences, replacing the two-way `show_named_inputs` toggle. Migrate the old value: icons on becomes Icon, off becomes SDL name. Default stays Icon.
+- [ ] A quick switch for it: a small combo or cycle button at the top of the Devices pane and the Input pane, plus the entry in Settings, so the user can change it where they are looking (feedback: "you should be able to change the current displaying").
+- [ ] One formatting function, `FormatInput(dev, kind, index, style)` returning main text, optional glyph and tooltip text. It lives next to `InputLabelProvider` and is the only place that decides the three strings.
+- [ ] Devices pane: draw by style and hover tooltip on every button, hat direction and axis with the two other names and the raw index. Same tooltip in the numbered mode.
+- [ ] Input pane: make `ButtonDisplayName` in `InputMapperUI.cpp` call `FormatInput`, so the dropdown rows, the closed combo preview and the table cells follow the style. Fall back to `Button N` only for devices without bindings.
+- [ ] Icon style inside combos: check that the Kenney font is pushed inside `BeginCombo` and the rows; keep row height constant so mixed icon and text rows do not jump.
+- [ ] Apply to the axis combo, the hat entries (`Hat 0 Up`), the button-to-analog table and the analog-to-digital table, so no combo is left with raw numbers.
+- [ ] The tooltip also lists the OSC field the input is currently mapped to, if any (cheap to add, and it answers "what is this B0 used for").
+- [ ] Keep the stored value unchanged (button index, hat index and mask); this stage changes display only.
+- [ ] **(test)** `FormatInput`: all three styles per controller family, joystick without bindings, SpaceMouse, Wii and Balance Board, tooltip contains the two other forms. The existing tests `test_classic_dpad_button_skip.cpp` and `test_spacemouse_protocol.cpp` show the pattern.
+- [ ] **(test)** Preference migration from `show_named_inputs`.
+
+### Stage 3: haptic command reference (M)
+
+Feedback 3. Make the receive side visible, correct and written once.
+
+- [ ] Move the table of haptic fields (id, path, type string, effect kind, side) out of `OSCServer.cpp` into a header, for example `Network/HapticFieldTable.h`, with argument names and a one line description per field added. `OSCServer` registers its methods from it as it does now.
+- [ ] Add the subchannel form (`/haptic/<effect>/<slot>`, rumble, constant, periodic, condition only; gain has none) and the rule that the slot argument is still required, to the same header as data.
+- [ ] Output pane: a "Command reference" section below the target table. One row per effect with the OSC path, the type string, the argument names, an example message, the WebSocket `effect` name and a copy button. Show the listening port and the virtual device id of each target next to it (the id is the first argument).
+- [ ] Protocols editor: show the type string and argument names for a haptic input field in its row, next to the path edit box, and keep the `Reset` button to the default path.
+- [ ] Rewrite the haptic sections of `README.md` and `protocols/README.md` from the table (fixes every row of 3.3). Resolve the DualSense `off` arguments (type string `i` against the comment "no args") against `HapticDispatcher`.
+- [ ] Generate the Markdown reference from the table with a small script or a test helper, so the docs cannot drift again.
+- [ ] **(test)** Every entry of the table has a unique path and side, a type string whose length matches the argument names, and (for the subchannel effects) a matching `ParseSubchannelPath` result. Extend `test_osc_subchannel.cpp` and `test_haptic_parser.cpp`.
+- [ ] **(test)** The generated Markdown equals the committed Markdown.
+
+### Stage 4: OSC and WebSocket debug tab, and diagnostics (M)
+
+Feedback 1a, 1b and 12. One new tab, `Network Debug` (named so it is not confused with the existing text `Debug Log` page), shows all OSC and WebSocket messages, sent and received. Request 12 contains the live receive viewer of 1a, so the two are built as one. The outbound preview (1b) moves to Diagnostics.
+
+What the tab shows (12, 1a):
+
+- Every message the app sends and receives, on both transports, with a direction marker (`out` or `in`).
+- Grouped by client IP, then by path (OSC path or WebSocket key or effect name). A group holds one row per path; later messages for a path only update that row's values, they do not add rows. For OSC the client is the sender host and port of a received message and the destination host and port of a sent one. For WebSocket it is the connected client's address.
+- Each row shows the current value(s), the type string, a change counter, the time of the last message and the message rate. "Only update the values" means the value cell changes in place and flashes on change; there is no scrolling list.
+- Received messages are colour coded by whether they are known:
+  - Known: the path or key matches something the app handles, meaning an entry of the haptic table (`kHapticFields`, including the subchannel form `/haptic/<effect>/<slot>`) or a field path or WebSocket key in the active protocol definitions.
+  - Unknown: no match. These stay visible and are not dropped.
+  - Colour is never the only signal: each row also carries a small text badge (`known`, `unknown`) and a tooltip naming the match (for example "haptic rumble" or "field axis_x of the Resonite definition"), so the tab is readable with colour blindness and in a screenshot.
+  - Sent messages use a neutral colour, because the app built them from its own protocol and they are known by definition.
+- Controls: pause, clear, filter by IP or path text, show only in or only out, show only unknown, `Changing only` toggle (hides paths whose value has stopped changing), collapse an IP group, sort by name or last change.
+
+Tasks:
+
+- [ ] New sidebar entry `Network Debug`. Adding it shifts the later entries: check whether the selected page index is persisted in preferences and keep old values mapping to the right page.
+- [ ] Capture points. Receive: the OSC handlers in `OSCServer` (`generic_handler`, `dynamic_field_handler`, `haptic_subchannel_handler`, the table handlers) and the inbound parse in `WebSocketServer`. Send: the OSC send path (`m_send_address`) and the WebSocket send and broadcast path. Each capture point pushes one record (transport, direction, peer host and port, path, type string, arguments, timestamp, known flag) to one small thread-safe store. The handlers run on the network threads and the UI on the main thread.
+- [ ] Capturing sent messages must not slow the send loop: the send path pushes a record only when the Network Debug tab or a debug flag is active, and does nothing otherwise. Sent messages go out at the input poll rate, so the same one-slot-per-path rule below is essential.
+- [ ] Store. A map from (transport, direction, peer, path) to the latest arguments, a change counter, the last change time and a message rate. No history beyond a short sparkline of recent values per entry, so memory stays bounded.
+- [ ] Known check. One engine-free function `ClassifyPath(transport, path, typeString, registry) -> {known, reason}`, shared with the stage 3 haptic table and `ProtocolRegistry`, so the colour coding and the real dispatch cannot disagree. Re-evaluate when the active protocol definitions change.
+- [ ] Row detail on click: all arguments in full, the raw type string, the known reason, and a copy button for the path and for a ready-to-send test message.
+- [ ] Values of a type the viewer does not know (blobs, strings) are shown as the type plus a short text; a malformed message never crashes the UI.
+- [ ] Bound the store (maximum peers and paths, the oldest quiet entry is dropped) so a port scan or a noisy sender cannot grow it without limit. Show a notice when an entry was dropped.
+- [ ] Optional on haptic paths: show whether a target accepted the command (virtual id found or not). Build it only if the capture can reach `HapticDispatcher` cheaply, otherwise leave it for later.
+- [ ] Settings: option to keep the capture on while the tab is closed, off by default. Option to save the current table to a text file for a bug report.
+
+Diagnostics (1b):
+
+- [ ] Add a sidebar entry `Diagnostics` (or a tab inside the Network Debug page, question 1) and move the existing outbound preview there (`GetOutputPreview`: OSC or WebSocket view, active definition, analog, digital, analog-to-digital and channel mix values). Leave a one line link at the bottom of the Input pane or a collapsed copy.
+- [ ] Show which protocol view (OSC or WebSocket) is previewed and which definition each is bound to; the preview depends on `selectedProtocolView`.
+- [ ] Preview stays side effect free: `GetOutputPreview` never changes toggle or edge state today (see the comment in `OutputRuntimeUpdater.cpp`); keep that when it is called from a second page.
+
+Tests:
+
+- [ ] **(test)** The store: latest value per (transport, direction, peer, path), change counter moves only when the value changes, filters, bounds and eviction, clear, concurrent push and read.
+- [ ] **(test)** The same path from two peers gives two rows; an in and an out message on the same path give two rows.
+- [ ] **(test)** `ClassifyPath`: every entry of the haptic table is known, subchannel paths are known, a field path of the active definition is known, a made up path is unknown, a protocol change flips the result.
+- [ ] **(test)** Capture is off by default and sending with capture off creates no records.
+- [ ] **(test)** `GetOutputPreview` called twice in a row leaves `digitalToggleStates` unchanged.
+
+### Stage 5: constant outputs (M)
+
+Feedback 11. A value that is sent without any input: an arbitrary number, a fixed bool, or a connection flag such as `ConnectionEstablished`.
+
+Design:
+
+- A new mapping list in the profile, `constantMappings`: target field id, kind (`Analog`, `Digital`, `System`), value (float or bool) and, for `System`, the source name.
+- Priority: constant is the base value of a field. Axis, button, channel mix and analog-to-digital mappings override it in the order they have today, so a constant can be a default that real input replaces.
+- `System` sources, first set: `server_running` (true while the OSC or WebSocket server runs, false when it stops, sent once on stop), and `client_seen` (true once the server has received any message from a client, false after the client timeout the server already tracks, see the "OSC clients timed out" log). A UDP sender cannot know that the receiver got a packet, so the names must not promise delivery (question 5). Both sources are offered as examples of what `ConnectionEstablished` could mean; which one is wanted is not yet decided.
+- Sending: constants take part in the existing change detection and the 500 ms resend of dynamic rate mode, so a constant reaches a host that starts after InputBridge.
+
+Tasks:
+
+- [ ] Profile schema: add `constantMappings` (optional, default empty) in `MappingProfileStore`, with a profile version bump and a backup before the first rewrite. Old profiles load unchanged.
+- [ ] Runtime: extend `ComputeAnalogValues` and `ResolveSingleDigitalField`, and the "has a source" checks (`HasAnalogFieldSource` and its digital twin) so a field with only a constant is sent and previewed instead of skipped.
+- [ ] Remove the `instance_id == 0` skip in `ApplyButtonOverrides` only for the new mapping kind; the old behaviour for unbound button mappings stays.
+- [ ] Input pane: a "Constant Outputs" section (add, delete, target field combo from the enabled fields of the active protocol, value or system source). Show the field type so an analog field gets a float box and a digital field gets a checkbox.
+- [ ] Field usage validation (the analog-to-digital editor already has it): warn when a constant is shadowed by a bound input.
+- [ ] Preview lines for constants, marked as constant.
+- [ ] Ship a field `connection_established` (digital, path `/input/connection_established`, key `connection_established`) in the catalog once stage 6 allows it, and add it to the Resonite template protocols.
+- [ ] **(test)** Constant analog and digital values reach the output maps; precedence against axis, button and mix; a profile with no constants behaves as before; a profile round trip; `server_running` and `client_seen` transitions. `test_input_source.cpp` and `test_protocol_data.cpp` are the closest starting points.
+
+### Stage 6: editable field and category catalog (L)
+
+Feedback 7, 5, 6 and 8. This is the largest change and touches the stored formats, so it goes in substages that each leave the app working.
+
+6a. Catalog as data (7), M.
+
+- [ ] Export the 100 or so built-in entries of `LoadBuiltinCatalog` to a shipped file, `protocols/builtin_fields.json`, in the same schema as `input_fields.json` (id, label, category, type, `oscPath`, `wsKey`) plus a new `order` value. A test keeps the file and the old table identical during the move.
+- [ ] Load the shipped file at start; if it is missing or invalid, fall back to the compiled table so the app never starts with an empty catalog.
+- [ ] User changes to a shipped field are stored in the user catalog as an override by id, not by editing the shipped file, so an update of the app can add new defaults without losing changes. A "Restore default" action removes the override.
+- [ ] Split the fields that are bound to code from the rest. The haptic receive fields (`haptic_*`, `xbox_trigger`, `ds_trigger_*`, `rumble_*`) are dispatched by id from the stage 3 table and keep a "system" flag: path and key stay editable, id, type and deletion do not. Output side fields such as `btn_weapon_main` carry no code binding and become ordinary data. Before this, search the source for any code that switches on a literal field id (battery and touch fields are the likely ones) and list them as system fields too.
+- [ ] Stable ids: ids of shipped fields never change, because protocol definitions and mapping profiles refer to them (the repository's definitions use `btn_weapon_main` already).
+- [ ] Migration: a definition that refers to an id that no longer exists keeps the entry and shows it as "missing field" with a one click remove, instead of dropping it silently.
+
+6b. Edit Field (5), S.
+
+- [ ] Make `Edit` visible and consistent: a labelled button on every field row, not a small button that follows the delete button and only exists for custom fields.
+- [ ] With 6a, editing a shipped field creates an override (label, category, type, default path, default key). A type change on a field that mappings already use asks for confirmation and lists the mappings it would break.
+- [ ] Keep Duplicate; reuse the Create Field modal and its undo and backup handling.
+- [ ] **(test)** Edit keeps the id, updates references, survives save and reload, and "Restore default" returns the shipped values.
+
+6c. Categories as objects (6), S to M.
+
+- [ ] Store categories in the catalog (name, order, hidden flag) so an empty category can exist. Existing categories are derived from the fields on first load.
+- [ ] `Create Category` button next to Rename, Delete, Merge and Hide/Show, with a name check (not empty, not a duplicate, case insensitive).
+- [ ] The Create Field modal offers the list of categories (combo) in addition to free text.
+- [ ] Delete Category on a non-empty category asks where its fields go (merge target); the existing Merge dialog is the base.
+- [ ] **(test)** Empty category round trip; duplicate name rejected; delete moves fields.
+
+6d. Ordering (8), M.
+
+- [ ] Add an optional `order` number to fields and categories. When it is absent, fields sort by label, case insensitive, instead of the current catalog order (categories already sort by name).
+- [ ] Editor: an "A-Z" button per category and drag reordering (or up and down buttons if drag is awkward in the tree). Show the number in an optional column so it can be typed.
+- [ ] Decide where the order lives: in the catalog (one order everywhere) or in each protocol definition (the Input pane already follows definition order). Recommended: catalog order is the default, a definition may override it (question 6).
+- [ ] The Input pane tables, the field picker and the preview all use the same sorted list.
+- [ ] **(test)** Sort by label and by `order`, ties, absent values, a definition override.
+
+6e. Docs and templates.
+
+- [ ] Update `protocols/README.md` (the field tables are generated from the shipped file), the five bundled definitions and the four templates.
+
+### Stage 7: application icon (M)
+
+Feedback 4. Needs art; the code work is packaging.
+
+- [ ] Decide the artwork and keep one master (SVG) under `resources/icons/`. Until a designer is found, use a simple mark that reads at 16 pixels.
+- [ ] Windows: a multi-size `.ico` (16, 24, 32, 48, 64, 128, 256) and a `.rc` file added to the `InputBridge` target in `CMakeLists.txt`, so the executable, the taskbar and the file explorer show it. Version resource fields (product name, version from `PROJECT_VERSION`) in the same `.rc`.
+- [ ] macOS: an `.icns` and `MACOSX_BUNDLE_ICON_FILE` (the target already uses `MACOSX_BUNDLE`).
+- [ ] Linux: install PNG sizes and the SVG under `share/icons/hicolor/`, replace the generated "IB" placeholder, and make `resources/inputbridge.desktop` and the desktop file written by CMake use the same icon name (`org.inputbridge.InputBridge`, matching the Flatpak manifest).
+- [ ] Set the window icon at runtime with `SDL_SetWindowIcon` so the title bar and task switcher match on all systems.
+- [ ] Check the AppImage and Flatpak builds in `.github/workflows/build.yml` pick the icon up.
+- [ ] A build check in CI that fails if the icon files are missing.
+
+### Stage 8: quality gates and release (S)
+
+- [ ] All new rules have tests (the **(test)** items above); `ctest` passes with `-DBUILD_TESTS=ON` on the platforms the workflow builds.
+- [ ] Profile and protocol compatibility: load a 0.13.0 profile, protocol set and `input_fields.json` with the new build, save, and load again with 0.13.0 where the format allows it (additive fields are ignored by the old build).
+- [ ] In-app checklist (section 8) run once per platform.
+- [ ] README feature list and the wiki pages for Protocols, Input mapping and Haptics updated; changelog entry per stage.
+- [ ] Reply to each item of the feedback with the version it landed in.
+
+### Suggested order
+
+1. Stage 1 (blockers, small), then stage 2 (medium, very visible).
+2. Stage 3 (docs and the shared table), which stage 4 (the known check) and stage 6a reuse.
+3. Stage 4, then stage 5 (stage 5 needs the preview to be useful).
+4. Stage 6 in substages 6a to 6e; 6b and 6c can ship ahead of 6a as long as they only touch custom fields.
+5. Stage 7 can run in parallel at any point, it only needs the art.
+6. Stage 8 at the end of each release, not only once.
+
+## 6. Open questions
+
+1. **Network Debug tab (1a, 12) and Diagnostics (1b).** Resolved: one tab for OSC and WebSocket, sent and received, grouped by client IP and path, values updating in place, received messages coloured known or unknown. Still open: is Diagnostics (the moved outbound preview, 1b) its own sidebar entry or a second tab on the Network Debug page? Is "known" only what the app handles (haptic table and active protocol fields), or should fields of every saved definition count?
+2. **Input styles (2b).** Resolved: Icon, Mapping name and SDL name, switchable, tooltip shows the other two. Still open: for a plain joystick SDL has no name, so the SDL style would show only `B0`; is that acceptable? Also, should the style be one global setting or one per pane?
+3. **Edit Field (5).** An `Edit` button exists for custom fields. Ask whether the field in question was a built-in one (then 6b is the answer) or a custom one (then the button is hard to see).
+4. **Typing weights (10).** Resolved: the pen button is missing on the Input page weight sliders, and other elements there overflow their columns too (stage 1 now covers all of them). Still open: which other elements the reporter saw, so the audit has a starting list.
+5. **Constant value and ConnectionEstablished (11).** Both examples were in the feedback as written ("an arbitrary number or just a simple ConnectionEstablished bool"); this document does not know what was meant and stage 5 supports both: a fixed number or bool per field, and system flags. To decide with the reporter: which field and which value they want to send, and what `ConnectionEstablished` should become true on (the server is running, or a client has sent something). UDP cannot tell the sender that the host received the data. Does the host need a value that changes, or is a constant `true` enough?
+6. **Order scope (8).** One order for the catalog, or one per protocol definition? Does a number typed by the user matter more than automatic A-Z?
+7. **Persisted sidebar index (4).** Is the selected page stored in preferences? If it is, inserting an entry needs a mapping for old values.
+8. **System fields (7).** Besides the haptic fields, which other field ids does code handle by name? A search of the source is the first task of 6a.
+9. **Icon (4).** Who makes the artwork, and is there an existing mark the project wants to keep?
+10. **Wii rumble (docs).** The README says Wii rumble is not dispatched over OSC or WebSocket, but the Output pane has a Wii rumble bridge target. Decide what the reference of stage 3 says.
+
+## 7. Known limitations
+
+- Every finding above is from reading the source at one commit. No build was made, no test was run, and the screens were not seen. Open parts of questions 1 to 5 can still change a stage.
+- The stages keep the wire formats. A host that needs a different path or argument order has to use the protocol editor, as now.
+- The Network Debug tab (stage 4) shows what the app sent and what reached it, not what the other side received or sent: UDP packets lost on the way are not visible, a sender behind a NAT or relay appears as the relay, and "sent" means handed to the socket.
+- Reordering and renaming fields (stage 6) never rewrites a field id. A user who wants a different id has to create a new field and remap.
+- A constant (stage 5) is sent only while a profile and a protocol that contain it are active; it cannot make an output exist for a protocol that does not list the field.
+- Icon artwork (stage 7) is not a coding task and can hold the stage.
+
+## 8. Testing approach
+
+- **Unit tests** run with GoogleTest (`cmake -B build -DBUILD_TESTS=ON`, then `ctest`) and cover what is engine-free: input processing, the OSC subchannel parser, the haptic parser and dispatch, protocol data, the validator, undo and redo, backups, preferences, sensor state, the SpaceMouse and Wii decoders. New rules (output range, label formatting, the haptic table, constants, ordering, the ring buffer) are added as engine-free functions with tests first, then wired into the UI.
+- **Data compatibility tests** load the files in `protocols/definitions/`, `protocols/templates/` and `mappings/` after each format change, and fail if a field id no longer resolves.
+- **In-app checks** stay manual. Checklist per platform: (1) type a weight in a channel mix and drag it; (2) set a custom range from 0 to -1 and watch the live bar; (3) hover a button icon in Devices and compare with the Input dropdown; (4) copy a haptic path from the Output pane and send it from a test client (Resonite, or `oscsend`), then see it in Diagnostics; (5) add a constant, start the server and read it on the host; open Network Debug and check that sent and received paths appear grouped by IP, update in place and that an unknown path is coloured as unknown; (6) create a category, move a field into it, reorder, restart, check it persists; (7) check the executable, taskbar and window icon.
+- **Compatibility check with a real host**: Resonite (single message per path per frame, subchannel paths), VRChat OSC and the Steam Link definition.
+
+## 9. References
+
+- Source files: `src/Mappers/InputMapping/InputMapperUI.cpp`, `InputSignalProcessing.cpp`, `OutputRuntimeUpdater.cpp`, `ProtocolFieldUtils.cpp`; `src/Mappers/OutputMapper.cpp`; `src/Network/OSCServer.cpp`, `HapticDispatcher.cpp`; `src/Protocols/ProtocolRegistry.cpp`, `ProtocolEditorWindow.cpp`; `src/UI/EditableSlider.cpp`, `InputLabelProvider.cpp`, `SidebarLayout.cpp`; `src/Visualizers/GenericVisualizer.cpp`; `CMakeLists.txt`.
+- `README.md` and `protocols/README.md` of the repository (see 3.3 for where they disagree with the source).
+- Dear ImGui (sliders, `InputFloat`, combo and table APIs), SDL3 (gamepad bindings, `SDL_SetWindowIcon`), liblo (OSC method registration and type strings), Kenney Input Prompts v1.5 (icon fonts used by the label provider).
+- Format reference for this document: the Sledge2Resonite design document "Source 1 Material and Texture Conversion".
