@@ -1,10 +1,10 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.13.0 · revision 6 (stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
+Design document · app version 0.13.0 · revision 7 (new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
-InputBridge reads joystick, gamepad, steering wheel and flight stick input, streams it over OSC and WebSocket, and accepts haptic commands back. This document turns the user feedback received on 0.13.0 (eleven numbered items, 1a to 11) into stages with tasks, says what the source shows for each item, and gives the recommended order. It follows the layout of the Sledge2Resonite design documents.
+InputBridge reads joystick, gamepad, steering wheel and flight stick input, streams it over OSC and WebSocket, and accepts haptic commands back. This document turns the user feedback received on 0.13.0 (twelve numbered items, 1a to 12, plus the later debug tab request, numbered 13) into stages with tasks, says what the source shows for each item, and gives the recommended order. It follows the layout of the Sledge2Resonite design documents.
 
 **Goals**
 
@@ -63,7 +63,8 @@ The parts of the app that the feedback touches:
 | 9 | Channel mix range cannot go from 0 to -1; workaround: negative weights | The custom range code forces min <= max after every drag (`InputMapperUI.cpp`, the block after `##rangeMax`). `ApplyOutputRange` itself is linear and would accept min > max. The preset `-1..0` maps raw -1 to -1 and raw +1 to 0, which is not "0 to -1" | 1 |
 | 10 | A number cannot be typed into weights | Confirmed by the reporter: the weight sliders on the Input page show no edit pen button, and not all elements on that page respect the column wrap. In the code the weight slider is `UI::SliderFloat` with width `-FLT_MIN` in a 120 pixel column; the pen button of `EditableSlider` is drawn after it with `SameLine`, so it falls outside the column and is clipped. The same pattern (full-width widget plus a `SameLine` item) is the likely cause of the other overflowing elements. Ctrl+Click still works but is not discoverable. Typed values are also clamped to the slider range (-2 to 2) | 1 |
 | 11 | A constant value without a button press | The original wording was "whether an arbitrary number or just a simple ConnectionEstablished bool"; both examples come from the feedback, not from the app (see question 5). No source for one. Analog fields with no bound input are skipped; button overrides need a device (`instance_id != 0`); digital fields come only from button or analog-to-digital mappings | 5 |
-| 12 | New request: an OSC and WebSocket debug tab that shows all sent and received messages, grouped by client IP and path with only the values updating, and received messages colour coded by whether they are known | Nothing like it exists. The nearest things are the `Debug Log` page (text lines, no grouping) and the `Recv:` lines in the OSC log. Sent messages are built in `OSCServer` and `WebSocketServer` and are not recorded anywhere; received messages carry their sender (`lo_message_get_source` for OSC). "Known" can be decided from data the app already has: the haptic table (`kHapticFields`) and the field paths and WebSocket keys of the active protocol definitions. This request contains 1a, so both are planned as one tab in stage 4 | 4 |
+| 12 | Shareable controller mappings (for example `Resonite_PS4.json` for a team): "I suspect the `device_guid` field will break this process if someone else tries to load this mapping, is this true?" | **Yes, in part.** A profile stores the SDL joystick GUID of the device in every binding (`device_guid` in sources, haptic targets, button mappings, digital mappings, analog-to-digital and channel mix sources). On load and on every device connect, `MappingProfileStore::HandleDeviceConnectionChange` looks each GUID up among the connected devices (`guidMap`) and sets the runtime `instance_id`; no match gives `instance_id` 0, which the runtime treats as unbound. Nothing crashes and no warning is shown, the mapping simply does nothing. Details in 3.4 | 8 |
+| 13 | New request: an OSC and WebSocket debug tab that shows all sent and received messages, grouped by client IP and path with only the values updating, and received messages colour coded by whether they are known | Nothing like it exists. The nearest things are the `Debug Log` page (text lines, no grouping) and the `Recv:` lines in the OSC log. Sent messages are built in `OSCServer` and `WebSocketServer` and are not recorded anywhere; received messages carry their sender (`lo_message_get_source` for OSC). "Known" can be decided from data the app already has: the haptic table (`kHapticFields`) and the field paths and WebSocket keys of the active protocol definitions. This request contains 1a, so both are planned as one tab in stage 4 | 4 |
 
 ### 3.2 Order inside a stage
 
@@ -81,6 +82,20 @@ Each stage lists tasks as `[ ]` (open). A task marked **(test)** adds or extends
 | DualSense `off` | not listed | not listed | type string `i` in the table, comment in the registry says no arguments |
 | Xbox impulse trigger | not listed | not listed | `/haptic/xbox/trigger`, `iiii` |
 
+### 3.4 What happens when someone else loads a mapping (feedback 12)
+
+Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappings/*.json`; not yet tried on two machines.
+
+| Question | Answer from the source |
+| --- | --- |
+| Does the file load on another machine? | Yes. Only a missing or empty `name` is rejected. The GUIDs are plain strings. |
+| Do the bindings work? | Only if a connected device reports the exact same GUID string. Otherwise `instance_id` is 0 and the binding is silently unbound. A profile looks loaded but sends nothing for those inputs, and nothing tells the user why. |
+| When is a GUID the same on two machines? | SDL builds the GUID from the connection type (bus), vendor and product ids, a version, a name checksum and driver bytes. Two people with the same model usually match, but the same pad over USB and over Bluetooth does not (the bundled DualSense profile has a Bluetooth style GUID starting `0500`, while the other bundled GUID, `0300ee50...`, is a USB one), and the same pad on another operating system or input driver can differ. |
+| What else is tied to one machine? | Wii Remote GUIDs get a hash of the HID path appended (`DeviceManager::GetDeviceGUIDString`), so they never match elsewhere. Haptic targets carry a `device_guid` as well. Host and port settings travel with the profile and may not suit another network. |
+| Two identical controllers? | `guidMap` is keyed by GUID, so the second pad of the same model overwrites the first and only one can be mapped. Not caused by sharing, but the same weakness. |
+| A way to import, export or re-point a mapping? | No. Profiles are `.json` files in the mappings folder (`GetMappingsDirectory`). The only fix today is to edit the GUIDs by hand or rebind every input. The file name is `<name>.json`, so a copied file whose `name` field differs creates a second file the next time it is saved. |
+| Raw numbers | `button_index` and `axis` are SDL joystick indices. The same GUID gives the same numbering; a different driver for the same pad could number buttons differently, so matching by model alone is not a full guarantee (question 11). |
+
 ## 4. Current progress
 
 | Stage | Feedback | Size | Status |
@@ -88,11 +103,12 @@ Each stage lists tasks as `[ ]` (open). A task marked **(test)** adds or extends
 | 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | In progress: code written, new unit tests pass, not yet seen in the running app |
 | 2. Input display styles, icons and tooltips | 2a, 2b, 2c | M | Not started |
 | 3. Haptic command reference | 3 | M | Not started |
-| 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 12 | M to L | Not started |
+| 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Not started |
 | 5. Constant outputs | 11 | M | Not started |
 | 6. Editable field and category catalog | 5, 6, 7, 8 | L | Not started |
 | 7. Application icon | 4 | M | Not started |
-| 8. Quality gates and release | all | S | Not started |
+| 8. Portable controller mappings | 12 | M to L | Not started |
+| 9. Quality gates and release | all | S | Not started |
 
 ### 4b. Stage 1 work done so far (12 December 2026)
 
@@ -173,9 +189,9 @@ Feedback 3. Make the receive side visible, correct and written once.
 
 ### Stage 4: OSC and WebSocket debug tab, and diagnostics (M)
 
-Feedback 1a, 1b and 12. One new tab, `Network Debug` (named so it is not confused with the existing text `Debug Log` page), shows all OSC and WebSocket messages, sent and received. Request 12 contains the live receive viewer of 1a, so the two are built as one. The outbound preview (1b) moves to Diagnostics.
+Feedback 1a, 1b and 13. One new tab, `Network Debug` (named so it is not confused with the existing text `Debug Log` page), shows all OSC and WebSocket messages, sent and received. Request 13 contains the live receive viewer of 1a, so the two are built as one. The outbound preview (1b) moves to Diagnostics.
 
-What the tab shows (12, 1a):
+What the tab shows (13, 1a):
 
 - Every message the app sends and receives, on both transports, with a direction marker (`out` or `in`).
 - Grouped by client IP, then by path (OSC path or WebSocket key or effect name). A group holds one row per path; later messages for a path only update that row's values, they do not add rows. For OSC the client is the sender host and port of a received message and the destination host and port of a sent one. For WebSocket it is the connected client's address.
@@ -289,7 +305,47 @@ Feedback 4. Needs art; the code work is packaging.
 - [ ] Check the AppImage and Flatpak builds in `.github/workflows/build.yml` pick the icon up.
 - [ ] A build check in CI that fails if the icon files are missing.
 
-### Stage 8: quality gates and release (S)
+### Stage 8: portable controller mappings (M to L)
+
+Feedback 12. A mapping such as `Resonite_PS4.json` should work for a whole team without editing GUIDs. Answer to the reporter's question: the suspicion is right (3.4). Design goals: a shared mapping binds to "a PS4 controller" instead of "the exact device that made it", a mismatch is reported instead of silent, and a user can re-point a mapping in one step.
+
+Matching (engine-free, so it is unit tested):
+
+1. Parse the GUID into bus, vendor id, product id, version and the rest. SDL has a helper for this (`SDL_GetJoystickGUIDInfo`); keep a fallback parser for the 16 byte layout so tests do not need SDL.
+2. Match in this order and stop at the first hit: exact GUID string; same vendor and product id (ignoring bus, name checksum and driver bytes, so USB and Bluetooth, and other operating systems, still match); same controller family (the SDL gamepad type: PS4, PS5, Xbox, Switch, and so on) when the profile says it is portable. Each step is looser and is shown to the user as such.
+3. Several connected devices match one entry: take the first in a stable order (by connection time, then GUID) and show it; allow the user to pick another (the two-pads case of 3.4).
+4. No match: leave the entry unbound as today, but report it (see UI).
+
+Stored data (additive, old profiles load unchanged):
+
+- Keep `device_guid` as the exact match. Add optional `device_match` per distinct device in the profile: `vendor_id`, `product_id`, `family`, `label` (the display name, for example "PS4 controller"). Written on save, from the GUID; a profile without it gets it derived on load.
+- A profile-level flag `portable` (default off for old profiles, on for ones created from the export). With it on, matching may use steps 2 and 3 of the ladder.
+- Profile version bump with a backup before the first rewrite, as for the other formats.
+
+UI and workflow:
+
+- Device report in the Input pane (and in the Output pane for haptic targets): a list of the devices the profile refers to, each with `matched exactly`, `matched by model`, `matched by family` or `not found`, the connected device it uses, and a button to pick another one.
+- A visible warning on profile load when something is not found, instead of silence. Also a badge on the unbound rows.
+- `Re-point device`: choose a saved device and a connected device, and every entry of the profile that refers to the first now refers to the second (all the places that have a `device_guid`: sources, haptic targets, button, digital, analog-to-digital and channel mix sources).
+- `Export profile` and `Import profile` buttons with a file dialog. Export offers "make portable": writes `device_match` and `portable`, drops machine-specific data (Wii Remote GUID hashes, and optionally host and port, to be decided in question 11), and normalises the file name to the profile name. Import copies the file into the mappings folder, resolves a name clash by asking, and runs the device report.
+- Shared mappings ship in `mappings/` as examples (a Resonite PS4 one and a Resonite Xbox one) once this works.
+
+Tasks:
+
+- [ ] Check the assumption on two real setups (same model, USB and Bluetooth; Windows and Linux): record the GUIDs and the button numbering for the same pad.
+- [ ] Add the GUID parser and the match ladder as an engine-free class, next to `MappingProfileStore`.
+- [ ] Replace the `guidMap` lookup in `HandleDeviceConnectionChange` and the one in `OutputMapper` with the match ladder, so both agree. Keep exact matching first so nothing changes for current users.
+- [ ] Fix the duplicate-model overwrite (`guidMap[...] = ...` for the second pad) with a stable order and an index per entry.
+- [ ] Schema: `device_match` and `portable`, reading and writing in `MappingProfileStore`, profile version, backup.
+- [ ] Device report UI and the load warning; badge on unbound rows.
+- [ ] `Re-point device` action covering all six places that store a `device_guid`; undo entry through the existing undo and redo.
+- [ ] Export and import with file dialog, make-portable option, name clash handling.
+- [ ] Do not change `button_index` or `axis` values on import; show a warning when the matched device is only matched by model or family, since numbering may differ.
+- [ ] Wii Remote and SpaceMouse bridge devices: decide the rule (Wii GUIDs carry a machine specific hash; match by device kind, not by hash, when `portable`).
+- [ ] Docs: a "Sharing a mapping" section in the README and the wiki, including what to tell a team: same model, same connection type, how to read the device report.
+- [ ] **(test)** GUID parser (USB and Bluetooth DualSense, Xbox, a Wii suffix GUID, a malformed string). **(test)** Ladder order and the three outcomes. **(test)** Two identical pads. **(test)** `Re-point device` changes every place and nothing else. **(test)** Old profile loads unchanged; export then import round trip; portable file loads and binds on a different GUID with the same vendor and product id. Starting points: `test_protocol_data.cpp` and the profile tests.
+
+### Stage 9: quality gates and release (S)
 
 - [ ] All new rules have tests (the **(test)** items above); `ctest` passes with `-DBUILD_TESTS=ON` on the platforms the workflow builds.
 - [ ] Profile and protocol compatibility: load a 0.13.0 profile, protocol set and `input_fields.json` with the new build, save, and load again with 0.13.0 where the format allows it (additive fields are ignored by the old build).
@@ -304,11 +360,12 @@ Feedback 4. Needs art; the code work is packaging.
 3. Stage 4, then stage 5 (stage 5 needs the preview to be useful).
 4. Stage 6 in substages 6a to 6e; 6b and 6c can ship ahead of 6a as long as they only touch custom fields.
 5. Stage 7 can run in parallel at any point, it only needs the art.
-6. Stage 8 at the end of each release, not only once.
+6. Stage 8 can start after stage 1, since it is mostly separate code (profile store and device matching); its UI part reuses the stage 2 naming for device labels. It answers a question a team is already asking, so consider it early.
+7. Stage 9 at the end of each release, not only once.
 
 ## 6. Open questions
 
-1. **Network Debug tab (1a, 12) and Diagnostics (1b).** Resolved: one Network Debug tab for OSC and WebSocket, sent and received, grouped by client IP and path, values updating in place; received messages are green (active), orange (known but inactive, including a haptic path with no target set up) or red (unknown); Diagnostics is its own sidebar entry. Nothing open.
+1. **Network Debug tab (1a, 13) and Diagnostics (1b).** Resolved: one Network Debug tab for OSC and WebSocket, sent and received, grouped by client IP and path, values updating in place; received messages are green (active), orange (known but inactive, including a haptic path with no target set up) or red (unknown); Diagnostics is its own sidebar entry. Nothing open.
 2. **Input styles (2b).** Resolved: Icon, Mapping name and SDL name, switchable, tooltip shows the other two. Still open: for a plain joystick SDL has no name, so the SDL style would show only `B0`; is that acceptable? Also, should the style be one global setting or one per pane?
 3. **Edit Field (5).** An `Edit` button exists for custom fields. Ask whether the field in question was a built-in one (then 6b is the answer) or a custom one (then the button is hard to see).
 4. **Typing weights (10).** Resolved: the pen button is missing on the Input page weight sliders, and other elements there overflow their columns too (stage 1 now covers all of them). Still open: which other elements the reporter saw, so the audit has a starting list.
@@ -319,6 +376,8 @@ Feedback 4. Needs art; the code work is packaging.
 9. **Icon (4).** Who makes the artwork, and is there an existing mark the project wants to keep?
 10. **Wii rumble (docs).** The README says Wii rumble is not dispatched over OSC or WebSocket, but the Output pane has a Wii rumble bridge target. Decide what the reference of stage 3 says.
 
+11. **Portable mappings (12).** Which setups does the team use (operating systems, controller models, USB or Bluetooth, two identical pads)? Should "portable" match by model (vendor and product id) only, or also by controller family (any PS4 or PS5 pad)? Should export drop host and port? Does the same pad report the same button numbers on the other setups (needs a test on real hardware)?
+
 ## 7. Known limitations
 
 - Every finding above is from reading the source at one commit. No build was made, no test was run, and the screens were not seen. Open parts of questions 1 to 5 can still change a stage.
@@ -327,6 +386,7 @@ Feedback 4. Needs art; the code work is packaging.
 - Reordering and renaming fields (stage 6) never rewrites a field id. A user who wants a different id has to create a new field and remap.
 - A constant (stage 5) is sent only while a profile and a protocol that contain it are active; it cannot make an output exist for a protocol that does not list the field.
 - Icon artwork (stage 7) is not a coding task and can hold the stage.
+- Portable mappings (stage 8) cannot make different drivers number the same button the same way. Matching by model or family is a convenience with a warning, not a guarantee, and a mapping made for one controller still has to be tried on the others.
 
 ## 8. Testing approach
 
