@@ -37,7 +37,16 @@ std::string AxisDisplayName(const DeviceState& dev, int axis) {
     if (InputBridge::SpaceMouse::IsBridgeDeviceName(dev.name))
         if (const char* n = InputBridge::SpaceMouse::BridgeAxisName(axis))
             return n;
-    return InputDisplay::AxisText(InputDisplay::CurrentStyle(), InputLabelProvider::GetAxisLabel(dev, axis).name, axis);
+    const InputLabel lbl = InputLabelProvider::GetAxisLabel(dev, axis);
+    return InputDisplay::AxisText(InputDisplay::CurrentStyle(), lbl.name, axis, lbl.sdlName);
+}
+
+// Axis tooltip: the other names plus the fields the axis feeds.
+std::string AxisDisplayTooltip(const DeviceState& dev, int axis) {
+    const InputLabel lbl = InputLabelProvider::GetAxisLabel(dev, axis);
+    return InputDisplay::WithMappedFields(
+        InputDisplay::AxisTooltip(InputDisplay::CurrentStyle(), lbl.name, axis, lbl.sdlName),
+        dev.instance_id, InputDisplay::InputKind::Axis, axis);
 }
 
 // Button text for combos and the preview, following the user's input display
@@ -45,14 +54,17 @@ std::string AxisDisplayName(const DeviceState& dev, int axis) {
 std::string ButtonDisplayName(const DeviceState& dev, int button) {
     if (InputBridge::SpaceMouse::IsBridgeDeviceName(dev.name))
         return InputBridge::SpaceMouse::BridgeButtonName(dev.name, button);
-    const InputDisplay::Style style = InputDisplay::CurrentStyle();
-    return InputDisplay::ButtonText(style, InputLabelProvider::GetButtonLabel(dev, button).name, button);
+    const InputLabel lbl = InputLabelProvider::GetButtonLabel(dev, button);
+    return InputDisplay::ButtonText(InputDisplay::CurrentStyle(), lbl.name, button, lbl.sdlName);
 }
 
-// Tooltip with the other forms of the same button (mapping name, SDL name).
+// Tooltip with the other forms of the same button (mapping name, SDL name)
+// and the fields it feeds.
 std::string ButtonDisplayTooltip(const DeviceState& dev, int button) {
-    return InputDisplay::ButtonTooltip(InputDisplay::CurrentStyle(),
-                                       InputLabelProvider::GetButtonLabel(dev, button).name, button);
+    const InputLabel lbl = InputLabelProvider::GetButtonLabel(dev, button);
+    return InputDisplay::WithMappedFields(
+        InputDisplay::ButtonTooltip(InputDisplay::CurrentStyle(), lbl.name, button, lbl.sdlName),
+        dev.instance_id, InputDisplay::InputKind::Button, button);
 }
 
 struct SensorEntry {
@@ -415,7 +427,7 @@ void InputMapperUI::DrawAxisCombo(const std::string& id, InputSource& src, const
                 bool sel = src.sensorChannel == SC::None && src.instance_id == dev.instance_id && src.axisIndex == i;
                 const InputLabel axisLabel = InputLabelProvider::GetAxisLabel(dev, i);
                 const bool axisPicked = InputDisplay::SelectableWithIcon(lbl, &axisLabel.icon, sel, dev.instance_id * 1000 + i);
-                ImGui::SetItemTooltip("%s", InputDisplay::AxisTooltip(InputDisplay::CurrentStyle(), axisLabel.name, i).c_str());
+                ImGui::SetItemTooltip("%s", AxisDisplayTooltip(dev, i).c_str());
                 if (axisPicked) {
                     src.deviceGuid = DeviceManager::GetDeviceGUIDString(dev);
                     src.instance_id = dev.instance_id;
@@ -623,10 +635,12 @@ void InputMapperUI::DrawButtonInputCombo(const char* comboId, SDL_JoystickID ins
                             bool sel = (*hat_index == i && *hat_mask == d.mask);
                             const InputLabel hatLabel = InputLabelProvider::GetHatLabel(*dev, i, static_cast<uint8_t>(d.mask));
                             const bool hatPicked = InputDisplay::SelectableWithIcon(
-                                InputDisplay::HatText(InputDisplay::CurrentStyle(), hatLabel.name, i, d.name),
+                                InputDisplay::HatText(InputDisplay::CurrentStyle(), hatLabel.name, i, d.name, hatLabel.sdlName),
                                 &hatLabel.icon, sel, 100000 + i * 16 + d.mask);
-                            ImGui::SetItemTooltip("%s", InputDisplay::HatTooltip(
-                                InputDisplay::CurrentStyle(), hatLabel.name, i, d.name).c_str());
+                            ImGui::SetItemTooltip("%s", InputDisplay::WithMappedFields(
+                                InputDisplay::HatTooltip(InputDisplay::CurrentStyle(), hatLabel.name, i, d.name,
+                                                         hatLabel.sdlName),
+                                dev->instance_id, InputDisplay::InputKind::Hat, i, d.mask).c_str());
                             if (hatPicked) {
                                 button_index = -1;
                                 *hat_index = i;

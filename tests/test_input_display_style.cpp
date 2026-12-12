@@ -126,3 +126,20 @@ TEST(InputDisplayStyle, MappedFieldsAreAppendedOnlyWhenPresent) {
     EXPECT_EQ(WithMappedFields("tip", 1, InputKind::Button, 1), "tip");
     MappedFieldsHook() = nullptr;
 }
+
+TEST(InputDisplayStyle, SdlStyleUsesGamepadIdentifierWhenThereIsOne) {
+    EXPECT_EQ(ButtonText(Style::SdlName, "Cross", 0, "a"), "a");
+    EXPECT_EQ(ButtonText(Style::SdlName, "Cross", 0, ""), "B0");
+    EXPECT_EQ(ButtonText(Style::MappingName, "Cross", 0, "a"), "Cross");
+    EXPECT_EQ(AxisText(Style::SdlName, "Left Stick X", 0, "leftx"), "leftx");
+    EXPECT_EQ(HatText(Style::SdlName, "D-Pad", 0, "Up", "dpup"), "dpup");
+}
+
+TEST(InputDisplayStyle, TooltipListsMappingSdlAndRawForms) {
+    EXPECT_EQ(ButtonTooltip(Style::Icon, "Cross", 0, "a"),
+              "Cross (mapping name)\na (SDL name)\nB0 (raw index)");
+    EXPECT_EQ(ButtonTooltip(Style::SdlName, "Cross", 0, "a"),
+              "Cross (mapping name)\nB0 (raw index)");
+    EXPECT_EQ(ButtonTooltip(Style::MappingName, "Cross", 0, "a"),
+              "a (SDL name)\nB0 (raw index)");
+}

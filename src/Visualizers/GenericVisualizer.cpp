@@ -226,8 +226,9 @@ void GenericVisualizer::Draw(const DeviceState &dev, bool m_showLabels) {
 
                 const bool pressed = SDL_GetJoystickButton(dev.joystick, i) != 0;
                 InputLabel lbl     = InputLabelProvider::GetButtonLabel(dev, i);
-                const std::string tip = InputDisplay::ButtonTooltip(
-                    InputDisplay::CurrentStyle(), lbl.name, i);
+                const std::string tip = InputDisplay::WithMappedFields(
+                    InputDisplay::ButtonTooltip(InputDisplay::CurrentStyle(), lbl.name, i, lbl.sdlName),
+                    dev.instance_id, InputDisplay::InputKind::Button, i);
                 // Mapping-name style shows text instead of the glyph.
                 if (InputDisplay::CurrentStyle() == InputDisplay::Style::MappingName)
                     lbl.icon = DeviceIcon{};
@@ -327,8 +328,12 @@ void GenericVisualizer::Draw(const DeviceState &dev, bool m_showLabels) {
                     pressed ? ImVec4(0.0f, 1.0f, 0.0f, 1.0f)
                             : ImVec4(0.5f, 0.5f, 0.5f, 1.0f),
                     "B%d", i);
-                ImGui::SetItemTooltip("%s", InputDisplay::ButtonTooltip(
-                    InputDisplay::Style::SdlName, InputLabelProvider::GetButtonLabel(dev, i).name, i).c_str());
+                {
+                    const InputLabel nl = InputLabelProvider::GetButtonLabel(dev, i);
+                    ImGui::SetItemTooltip("%s", InputDisplay::WithMappedFields(
+                        InputDisplay::ButtonTooltip(InputDisplay::Style::SdlName, nl.name, i, nl.sdlName),
+                        dev.instance_id, InputDisplay::InputKind::Button, i).c_str());
+                }
             }
         }
     }

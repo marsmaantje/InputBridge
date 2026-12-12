@@ -1,6 +1,6 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.13.0 · revision 10 (stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
+Design document · app version 0.13.0 · revision 12 (compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
@@ -140,7 +140,21 @@ Same checks as 4b: the new `tests/test_input_display_style.cpp` (7 cases) compil
   - Devices pane: axes and hats have tooltips too. Input pane: the closed axis, button and hat combos have them, and the closed hat combo follows the style. The button columns are 130 px.
   - Audit: the button-to-analog and analog-to-digital tables use the shared combos, so they show no other raw names.
   - Checks: full CMake build on Linux (Ubuntu 24, `SDL_X11_XTEST=OFF`), 535 of 535 tests pass with `ctest`.
+- Fourth pass (after checking the uploaded `InputBridge_1.zip`, which already contained the third pass; syntax and unit tests only, no full build on this side):
+  - The SDL identifiers existed in `InputLabelProvider` and the text functions, but several call sites did not pass them on, so the SDL name style still showed `B0` or `Axis 0` in the Input pane. Now the Input pane button, axis and hat rows pass them (`a`, `leftx`, `dpup` for gamepads, the raw index otherwise).
+  - The tooltips of the Input pane rows (button, axis, hat) and of the Devices pane buttons now carry the SDL gamepad identifier and the "Mapped to" lines, like the axis and hat tooltips on the Devices pane.
+  - Decision: the compact numbered grid of the Devices pane (SDL name style) keeps `B0`. SDL identifiers such as `rightshoulder` are long and would break the eight-per-row grid; the tooltip shows the identifier. Question 2 asks whether the SDL style should show identifiers there too.
+  - Tests: two more cases (identifier in the SDL style, three-form tooltip); 16 in `test_input_display_style.cpp`.
 - Still open in stage 2: a look at the UI in a running app with real controllers. `FormatInput` exists as a set of text and tooltip functions rather than one call.
+
+### 4e. Compile fixes after the second upload (12 December 2026)
+
+The second upload (`InputBridge.zip`) was the earlier upload with a patch applied on top of an already patched tree. Findings, checked with g++ against Dear ImGui (docking branch), SDL3 and nlohmann json headers:
+
+- `src/Visualizers/GenericVisualizer.cpp` was cut off: the last `else` branch of the hat drawing had no closing braces and no end of the class (`error: expected '}' at end of input`). The file is restored with the tooltips of the fourth pass.
+- `tests/CMakeLists.txt`: `test_mapped_fields` did not link `SDL3::SDL3`, although `MappingTypes.h` includes `<SDL3/SDL.h>`; the other tests that include it do link it. Fixed. (The rejected hunk in `tests/CMakeLists.txt.rej` carried the same line.)
+- Seven `*.rej` files (`InputMapper.cpp`, `InputMapperUI.cpp`, `InputDisplayStyle.h`, `InputLabelProvider.cpp/.h`, `GenericVisualizer.cpp`, `tests/CMakeLists.txt`) were left in the tree by the failed patch. Their hunks were already in the files, so they can be deleted.
+- Not errors of the code: in this environment `OSCServer.cpp`, `OSCBaseProtocol.cpp`, `OSCProtocol.cpp` and `LinuxWiimoteBluetoothPairing.cpp` do not compile only because liblo and D-Bus headers are missing. Every other source file passes the syntax check, and the three display tests (`test_input_display_style`, `test_output_range`, `test_mapped_fields`, 28 cases) pass. A full CMake build was not possible here.
 
 ### 4d. Feedback 14 (12 December 2026)
 
@@ -394,7 +408,7 @@ Tasks:
 ## 6. Open questions
 
 1. **Network Debug tab (1a, 13) and Diagnostics (1b).** Resolved: one Network Debug tab for OSC and WebSocket, sent and received, grouped by client IP and path, values updating in place; received messages are green (active), orange (known but inactive, including a haptic path with no target set up) or red (unknown); Diagnostics is its own sidebar entry. Nothing open.
-2. **Input styles (2b).** Resolved: Icon, Mapping name and SDL name, switchable, tooltip shows the other two. Still open: for a plain joystick SDL has no name, so the SDL style would show only `B0`; is that acceptable? Also, should the style be one global setting or one per pane?
+2. **Input styles (2b).** Resolved: Icon, Mapping name and SDL name, switchable, tooltip shows the other two. Still open: for a plain joystick SDL has no name, so the SDL style would show only `B0`; is that acceptable? Also, should the compact numbered grid of the Devices pane show SDL identifiers (`rightshoulder`) or keep `B0`? And should the style be one global setting or one per pane?
 3. **Edit Field (5).** An `Edit` button exists for custom fields. Ask whether the field in question was a built-in one (then 6b is the answer) or a custom one (then the button is hard to see).
 4. **Typing weights (10).** Resolved: the pen button is missing on the Input page weight sliders, and other elements there overflow their columns too (stage 1 now covers all of them). Still open: which other elements the reporter saw, so the audit has a starting list.
 5. **Constant value and ConnectionEstablished (11).** Both examples were in the feedback as written ("an arbitrary number or just a simple ConnectionEstablished bool"); this document does not know what was meant and stage 5 supports both: a fixed number or bool per field, and system flags. To decide with the reporter: which field and which value they want to send, and what `ConnectionEstablished` should become true on (the server is running, or a client has sent something). UDP cannot tell the sender that the host received the data. Does the host need a value that changes, or is a constant `true` enough?

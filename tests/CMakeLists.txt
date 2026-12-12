@@ -222,6 +222,6 @@ gtest_discover_tests(test_input_display_style)
 # test_mapped_fields ──────────────────────────────────────────────────────────────
 add_executable(test_mapped_fields test_mapped_fields.cpp)
 target_include_directories(test_mapped_fields PRIVATE ${IB_SRC})
-target_link_libraries(test_mapped_fields PRIVATE GTest::gtest_main)
+target_link_libraries(test_mapped_fields PRIVATE GTest::gtest_main SDL3::SDL3)
 gtest_discover_tests(test_mapped_fields)
 
