@@ -87,3 +87,42 @@ TEST(InputDisplayStyle, SetStyleCallsHookOnlyOnChange) {
     EXPECT_EQ(CurrentStyle(), Style::MappingName);
     CurrentStyle() = Style::Icon;
 }
+
+TEST(InputDisplayStyle, GamepadSdlNameIsUsedAndRawIndexStaysInTooltip) {
+    EXPECT_EQ(ButtonText(Style::SdlName, "Cross", 0, "a"), "a");
+    EXPECT_EQ(AxisText(Style::SdlName, "Left Stick X", 0, "leftx"), "leftx");
+    EXPECT_EQ(HatText(Style::SdlName, "D-Pad", 0, "Up", "dpup"), "dpup");
+    EXPECT_EQ(ButtonTooltip(Style::Icon, "Cross", 0, "a"),
+              "Cross (mapping name)\na (SDL name)\nB0 (raw index)");
+    EXPECT_EQ(ButtonTooltip(Style::SdlName, "Cross", 0, "a"), "Cross (mapping name)\nB0 (raw index)");
+    EXPECT_EQ(AxisTooltip(Style::MappingName, "Left Stick X", 0, "leftx"),
+              "leftx (SDL name)\nAxis 0 (raw index)");
+}
+
+TEST(InputDisplayStyle, NamesPerControllerFamily) {
+    // Sample names as InputLabelProvider gives them; the provider itself needs
+    // SDL and fonts and is not exercised here.
+    struct Case { const char* mapping; const char* sdl; const char* icon; const char* sdlText; };
+    const Case cases[] = {
+        {"A", "a", "A", "a"},               // Xbox
+        {"Cross", "a", "Cross", "a"},       // PlayStation
+        {"B", "a", "B", "a"},               // Switch
+        {"Button 0", "", "Button 0", "B0"}, // plain joystick
+        {"A", "", "A", "B0"},               // Wii bridge (not a gamepad)
+    };
+    for (const auto& c : cases) {
+        EXPECT_EQ(ButtonText(Style::Icon, c.mapping, 0, c.sdl), c.icon);
+        EXPECT_EQ(ButtonText(Style::MappingName, c.mapping, 0, c.sdl), c.icon);
+        EXPECT_EQ(ButtonText(Style::SdlName, c.mapping, 0, c.sdl), c.sdlText);
+    }
+}
+
+TEST(InputDisplayStyle, MappedFieldsAreAppendedOnlyWhenPresent) {
+    EXPECT_EQ(WithMappedFields("tip", 1, InputKind::Button, 0), "tip");
+    MappedFieldsHook() = [](unsigned, InputKind, int index, int) {
+        return index == 0 ? std::string("/input/brake") : std::string();
+    };
+    EXPECT_EQ(WithMappedFields("tip", 1, InputKind::Button, 0), "tip\nMapped to:\n/input/brake");
+    EXPECT_EQ(WithMappedFields("tip", 1, InputKind::Button, 1), "tip");
+    MappedFieldsHook() = nullptr;
+}

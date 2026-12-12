@@ -102,7 +102,7 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | Stage | Feedback | Size | Status |
 | --- | --- | --- | --- |
 | 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | In progress: code written, new unit tests pass, not yet seen in the running app |
-| 2. Input display styles, icons and tooltips, Devices pane | 2a, 2b, 2c, 14 | M | Code written except the open items of 4c; 11 new unit tests pass; none of the UI seen in the running app |
+| 2. Input display styles, icons and tooltips, Devices pane | 2a, 2b, 2c, 14 | M | Code complete (4c); builds and tests pass; none of the UI seen in the running app |
 | 3. Haptic command reference | 3 | M | Not started |
 | 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Not started |
 | 5. Constant outputs | 11 | M | Not started |
@@ -133,7 +133,14 @@ Same checks as 4b: the new `tests/test_input_display_style.cpp` (7 cases) compil
   - Glyphs: combo rows show the controller glyph in front of the text in Icon style, as does the closed button combo. It uses only the public Dear ImGui API (the project avoids `imgui_internal.h`): the preview text is padded with spaces and the glyph is drawn over the padding. Pixel placement is a guess until seen on screen.
   - Quick switch: an "Input names" combo at the top of the Input pane and above the device list on the Devices pane. Settings, Devices and Input all call `InputDisplay::SetStyle`, and one hook in `Application` saves the preference, so they cannot disagree.
   - Tests: 4 more cases (axis and hat text and tooltips, the change hook); 11 in total in `test_input_display_style.cpp`.
-- Still open in stage 2: the mapped OSC field in the tooltip, the SDL name for gamepads (still the raw `B0`, question 2), the button-to-analog and analog-to-digital tables if they show raw numbers (not audited), and per-family test cases for the formatter.
+- Third pass (same day):
+  - Gamepad inputs have a real SDL name (`a`, `leftx`, `dpup`) from `SDL_GetGamepadStringForButton` and `...ForAxis`; the raw index stays in the tooltip. Plain joysticks still show `B0` (question 2).
+  - A gamepad hat bound to the D-Pad is named `D-Pad Up` instead of `Hat 0 Up`.
+  - Tooltips list the fields the input is mapped to in the active output definition (`Mappers/InputMapping/MappedFields.h`, hooked up in `InputMapper`). They are built only while hovered.
+  - Devices pane: axes and hats have tooltips too. Input pane: the closed axis, button and hat combos have them, and the closed hat combo follows the style. The button columns are 130 px.
+  - Audit: the button-to-analog and analog-to-digital tables use the shared combos, so they show no other raw names.
+  - Checks: full CMake build on Linux (Ubuntu 24, `SDL_X11_XTEST=OFF`), 535 of 535 tests pass with `ctest`.
+- Still open in stage 2: a look at the UI in a running app with real controllers. `FormatInput` exists as a set of text and tooltip functions rather than one call.
 
 ### 4d. Feedback 14 (12 December 2026)
 
@@ -186,13 +193,13 @@ The chosen style is drawn in the main text; the tooltip shows the other two, plu
 - [x] (feedback 14) Virtual Devices header collapsed by default, open only while it has devices.
 - [x] A quick switch for it: a small combo or cycle button at the top of the Devices pane and the Input pane, plus the entry in Settings, so the user can change it where they are looking (feedback: "you should be able to change the current displaying").
 - [x] One formatting function, `FormatInput(dev, kind, index, style)` returning main text, optional glyph and tooltip text. It lives next to `InputLabelProvider` and is the only place that decides the three strings.
-- [x] (buttons only on the Devices pane; hats and axes there still unchanged) Devices pane: draw by style and hover tooltip on every button, hat direction and axis with the two other names and the raw index. Same tooltip in the numbered mode.
+- [x] Devices pane: draw by style and hover tooltip on every button, hat direction and axis with the two other names and the raw index. Same tooltip in the numbered mode.
 - [x] Input pane: make `ButtonDisplayName` in `InputMapperUI.cpp` call `FormatInput`, so the dropdown rows, the closed combo preview and the table cells follow the style. Fall back to `Button N` only for devices without bindings.
 - [x] Icon style inside combos: check that the Kenney font is pushed inside `BeginCombo` and the rows; keep row height constant so mixed icon and text rows do not jump.
 - [x] Apply to the axis combo, the hat entries (`Hat 0 Up`), the button-to-analog table and the analog-to-digital table, so no combo is left with raw numbers.
-- [ ] The tooltip also lists the OSC field the input is currently mapped to, if any (cheap to add, and it answers "what is this B0 used for").
-- [ ] Keep the stored value unchanged (button index, hat index and mask); this stage changes display only.
-- [x] (formatter only, no per-family cases yet) **(test)** `FormatInput`: all three styles per controller family, joystick without bindings, SpaceMouse, Wii and Balance Board, tooltip contains the two other forms. The existing tests `test_classic_dpad_button_skip.cpp` and `test_spacemouse_protocol.cpp` show the pattern.
+- [x] The tooltip also lists the OSC field the input is currently mapped to, if any (cheap to add, and it answers "what is this B0 used for").
+- [x] Keep the stored value unchanged (button index, hat index and mask); this stage changes display only.
+- [x] (formatter only; `InputLabelProvider` itself is not under test) **(test)** `FormatInput`: all three styles per controller family, joystick without bindings, SpaceMouse, Wii and Balance Board, tooltip contains the two other forms. The existing tests `test_classic_dpad_button_skip.cpp` and `test_spacemouse_protocol.cpp` show the pattern.
 - [x] **(test)** Preference migration from `show_named_inputs`.
 
 ### Stage 3: haptic command reference (M)

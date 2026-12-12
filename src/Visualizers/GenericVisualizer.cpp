@@ -87,6 +87,38 @@ void DrawAxisBar(float norm)
 
 } // anonymous namespace
 
+// Tooltips for the last drawn item: the other names of the input and the
+// fields it is mapped to.
+void AxisItemTooltip(const DeviceState& dev, int axis, InputDisplay::Style shown)
+{
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) return;
+    const InputLabel lbl = InputLabelProvider::GetAxisLabel(dev, axis);
+    ImGui::SetTooltip("%s", InputDisplay::WithMappedFields(
+        InputDisplay::AxisTooltip(shown, lbl.name, axis, lbl.sdlName),
+        dev.instance_id, InputDisplay::InputKind::Axis, axis).c_str());
+}
+
+// A hat row covers four inputs: list the held direction, or all four when none
+// (or a diagonal) is held.
+void HatItemTooltip(const DeviceState& dev, int hat, Uint8 held, InputDisplay::Style shown)
+{
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) return;
+    const struct { Uint8 mask; const char* name; } dirs[] = {
+        {SDL_HAT_UP, "Up"}, {SDL_HAT_DOWN, "Down"}, {SDL_HAT_LEFT, "Left"}, {SDL_HAT_RIGHT, "Right"}};
+    const bool single = held == SDL_HAT_UP || held == SDL_HAT_DOWN || held == SDL_HAT_LEFT ||
+                        held == SDL_HAT_RIGHT;
+    std::string tip;
+    for (const auto& d : dirs) {
+        if (single && d.mask != held) continue;
+        const InputLabel lbl = InputLabelProvider::GetHatLabel(dev, hat, d.mask);
+        if (!tip.empty()) tip += "\n\n";
+        tip += InputDisplay::WithMappedFields(
+            InputDisplay::HatTooltip(shown, lbl.name, hat, d.name, lbl.sdlName),
+            dev.instance_id, InputDisplay::InputKind::Hat, hat, d.mask);
+    }
+    ImGui::SetTooltip("%s", tip.c_str());
+}
+
 // ---------------------------------------------------------------------------
 // GenericVisualizer::Draw
 // ---------------------------------------------------------------------------
@@ -130,6 +162,7 @@ void GenericVisualizer::Draw(const DeviceState &dev, bool m_showLabels) {
 
                     ImGui::TableSetColumnIndex(2);
                     DrawAxisBar(norm);
+                    AxisItemTooltip(dev, i, InputDisplay::Style::SdlName);
                 }
                 ImGui::EndTable();
             }
@@ -328,7 +361,9 @@ void GenericVisualizer::Draw(const DeviceState &dev, bool m_showLabels) {
                 ImGui::Text("%s: %s (%d)", lbl.name.c_str(), dir, hat);
             } else {
                 ImGui::Text("Hat %d: %s (%d)", i, dir, hat);
+                HatItemTooltip(dev, i, hat, InputDisplay::Style::SdlName);
             }
         }
     }
-}
+
+} // class GenericVisualizer

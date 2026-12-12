@@ -623,6 +623,8 @@ InputLabel InputLabelProvider::GetAxisLabel(const DeviceState& dev, int axis)
                     {
                         AxisInfo info = AxisInfoFor(bind->output.axis.axis, fam);
                         result.name = info.name;
+                        if (const char* id = SDL_GetGamepadStringForAxis(bind->output.axis.axis))
+                            result.sdlName = id;
                         // info.fam reflects which font this specific codepoint
                         // belongs to (it may differ from the device's overall
                         // family when no device-specific icon exists for this
@@ -694,6 +696,8 @@ InputLabel InputLabelProvider::GetButtonLabel(const DeviceState& dev, int button
                     {
                         ButtonInfo info = ButtonInfoFor(bind->output.button, fam);
                         result.name = info.name;
+                        if (const char* id = SDL_GetGamepadStringForButton(bind->output.button))
+                            result.sdlName = id;
                         // See GetAxisLabel: resolve the font from info.fam, not
                         // the device's family, so a fallthrough to the generic
                         // table never gets drawn with the wrong font.
@@ -740,8 +744,31 @@ InputLabel InputLabelProvider::GetHatLabel(const DeviceState& dev, int hat, uint
 
     const FontFamily fam = GetFontFamily(dev);
 
-    // Hats have no SDL gamepad binding equivalent (SDL maps them to D-Pad
-    // buttons internally) - but we can still reuse the per-family D-Pad
+    // A gamepad's D-Pad is often a joystick hat that SDL binds to the D-Pad
+    // buttons: name the held direction after that binding.
+    if (dev.gamepad && hatValue != 0)
+    {
+        int count = 0;
+        if (SDL_GamepadBinding** bindings = SDL_GetGamepadBindings(dev.gamepad, &count))
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                const SDL_GamepadBinding* bind = bindings[i];
+                if (bind->input_type != SDL_GAMEPAD_BINDTYPE_HAT || bind->input.hat.hat != hat ||
+                    bind->input.hat.hat_mask != hatValue || bind->output_type != SDL_GAMEPAD_BINDTYPE_BUTTON)
+                    continue;
+                const SDL_GamepadButton out = bind->output.button;
+                if (out >= SDL_GAMEPAD_BUTTON_DPAD_UP && out <= SDL_GAMEPAD_BUTTON_DPAD_RIGHT)
+                {
+                    result.name = "D-Pad"; // the caller adds the direction
+                    if (const char* id = SDL_GetGamepadStringForButton(out)) result.sdlName = id;
+                }
+            }
+            SDL_free(bindings);
+        }
+    }
+
+    // Hats have no SDL gamepad binding equivalent for icons - but we can reuse the per-family D-Pad
     // icon set from ButtonInfoFor() by translating the held direction(s)
     // into the matching SDL_GAMEPAD_BUTTON_DPAD_* value.  Diagonals prefer
     // the vertical component so e.g. UP+RIGHT shows the "Up" glyph.

@@ -6,7 +6,7 @@
 //   Icon         - the controller glyph (falls back to the mapping name when the
 //                  device family has no glyph for the input)
 //   MappingName  - the name InputBridge's own mapping uses ("Cross", "Left Stick X")
-//   SdlName      - the raw SDL index ("B0")
+//   SdlName      - SDL's identifier for gamepads ("a"), else the raw index ("B0")
 // The text that is NOT shown in the main spot goes into the tooltip.
 //
 // Free of ImGui and SDL so it is covered by unit tests.
@@ -44,24 +44,40 @@ inline Style StyleFromLegacyNamedInputs(bool namedInputs) {
 inline std::string SdlButtonName(int index) { return "B" + std::to_string(index); }
 
 // Text for a button in places that cannot draw a glyph (combo rows, table
-// cells). Icon style falls back to the mapping name there.
-inline std::string ButtonText(Style style, const std::string& mappingName, int index) {
-    if (style == Style::SdlName || mappingName.empty()) return SdlButtonName(index);
+// cells). Icon style falls back to the mapping name there. `sdlName` is SDL's
+// identifier for a gamepad input ("a", "leftx", "dpup"); it is empty for plain
+// joysticks, where the SDL form is the raw index.
+inline std::string ButtonText(Style style, const std::string& mappingName, int index,
+                              const std::string& sdlName = {}) {
+    if (style == Style::SdlName || mappingName.empty())
+        return sdlName.empty() ? SdlButtonName(index) : sdlName;
     return mappingName;
 }
 
-// Tooltip: every form that is not the main one, plus the raw index.
-// Example (style Icon, mapping name "Cross", index 0): "Cross (mapping name) / B0 (SDL name)".
-inline std::string ButtonTooltip(Style style, const std::string& mappingName, int index) {
+// Tooltip: every form that is not the main one, plus the raw index when
+// SDL has its own name for the input.
+namespace detail {
+// Tooltip body: every form that is not the main one, plus the raw index when
+// SDL has its own name for the input.
+inline std::string Tooltip(Style style, const std::string& mapping, const std::string& sdlName,
+                           const std::string& raw) {
     std::string tip;
     auto add = [&](const std::string& text, const char* what) {
         if (!tip.empty()) tip += "\n";
         tip += text + " (" + what + ")";
     };
-    if (style != Style::MappingName && !mappingName.empty()) add(mappingName, "mapping name");
-    if (style != Style::SdlName) add(SdlButtonName(index), "SDL name");
-    if (tip.empty()) tip = SdlButtonName(index);
-    return tip;
+    if (style != Style::MappingName && !mapping.empty()) add(mapping, "mapping name");
+    if (style != Style::SdlName) add(sdlName.empty() ? raw : sdlName, "SDL name");
+    if (!sdlName.empty()) add(raw, "raw index");
+    return tip.empty() ? raw : tip;
+}
+} // namespace detail
+
+// Example (style Icon, gamepad button 0):
+// "Cross (mapping name) / a (SDL name) / B0 (raw index)".
+inline std::string ButtonTooltip(Style style, const std::string& mappingName, int index,
+                                 const std::string& sdlName = {}) {
+    return detail::Tooltip(style, mappingName, sdlName, SdlButtonName(index));
 }
 
 // "Axis 0" for axis 0.
@@ -72,29 +88,51 @@ inline std::string SdlHatName(int index, const std::string& direction) {
     return "Hat " + std::to_string(index) + " " + direction;
 }
 
-inline std::string AxisText(Style style, const std::string& mappingName, int index) {
-    if (style == Style::SdlName || mappingName.empty()) return SdlAxisName(index);
+inline std::string AxisText(Style style, const std::string& mappingName, int index,
+                            const std::string& sdlName = {}) {
+    if (style == Style::SdlName || mappingName.empty())
+        return sdlName.empty() ? SdlAxisName(index) : sdlName;
     return mappingName;
 }
 
 // `hatName` is the mapping name of the hat ("D-Pad"); the direction is added.
-inline std::string HatText(Style style, const std::string& hatName, int index, const std::string& direction) {
-    if (style == Style::SdlName || hatName.empty()) return SdlHatName(index, direction);
+inline std::string HatText(Style style, const std::string& hatName, int index, const std::string& direction,
+                           const std::string& sdlName = {}) {
+    if (style == Style::SdlName || hatName.empty())
+        return sdlName.empty() ? SdlHatName(index, direction) : sdlName;
     return hatName + " " + direction;
 }
 
-inline std::string AxisTooltip(Style style, const std::string& mappingName, int index) {
-    std::string tip;
-    if (style != Style::MappingName && !mappingName.empty()) tip += mappingName + " (mapping name)";
-    if (style != Style::SdlName) { if (!tip.empty()) tip += "\n"; tip += SdlAxisName(index) + " (SDL name)"; }
-    return tip.empty() ? SdlAxisName(index) : tip;
+inline std::string AxisTooltip(Style style, const std::string& mappingName, int index,
+                               const std::string& sdlName = {}) {
+    return detail::Tooltip(style, mappingName, sdlName, SdlAxisName(index));
 }
 
-inline std::string HatTooltip(Style style, const std::string& hatName, int index, const std::string& direction) {
-    std::string tip;
-    if (style != Style::MappingName && !hatName.empty()) tip += hatName + " " + direction + " (mapping name)";
-    if (style != Style::SdlName) { if (!tip.empty()) tip += "\n"; tip += SdlHatName(index, direction) + " (SDL name)"; }
-    return tip.empty() ? SdlHatName(index, direction) : tip;
+inline std::string HatTooltip(Style style, const std::string& hatName, int index, const std::string& direction,
+                              const std::string& sdlName = {}) {
+    const std::string mapping = hatName.empty() ? std::string() : hatName + " " + direction;
+    return detail::Tooltip(style, mapping, sdlName, SdlHatName(index, direction));
+}
+
+enum class InputKind { Button, Axis, Hat };
+
+// Answers "what is this input mapped to": one field path or key per line, empty
+// when unmapped. Set by the input mapper, which owns the profile. `hatMask` is
+// only used for hats.
+using MappedFieldsFn = std::function<std::string(unsigned instanceId, InputKind kind, int index, int hatMask)>;
+
+inline MappedFieldsFn& MappedFieldsHook() {
+    static MappedFieldsFn hook;
+    return hook;
+}
+
+// Adds the "Mapped to" lines to a tooltip.
+inline std::string WithMappedFields(std::string tip, unsigned instanceId, InputKind kind, int index,
+                                    int hatMask = 0) {
+    if (!MappedFieldsHook()) return tip;
+    const std::string fields = MappedFieldsHook()(instanceId, kind, index, hatMask);
+    if (!fields.empty()) tip += "\nMapped to:\n" + fields;
+    return tip;
 }
 
 // Process-wide current style (set at start-up from preferences, changed from

@@ -218,3 +218,10 @@ add_executable(test_input_display_style test_input_display_style.cpp)
 target_include_directories(test_input_display_style PRIVATE ${IB_SRC})
 target_link_libraries(test_input_display_style PRIVATE GTest::gtest_main)
 gtest_discover_tests(test_input_display_style)
+
+# test_mapped_fields ──────────────────────────────────────────────────────────────
+add_executable(test_mapped_fields test_mapped_fields.cpp)
+target_include_directories(test_mapped_fields PRIVATE ${IB_SRC})
+target_link_libraries(test_mapped_fields PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_mapped_fields)
+
