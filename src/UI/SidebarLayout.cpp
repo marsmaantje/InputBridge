@@ -510,8 +510,23 @@ void DrawSidebarLayout(SidebarContext& ctx)
                 auto& vdm = VirtualDeviceManager::GetInstance();
 
                 ImGui::Separator();
-                const bool vOpen = ImGui::CollapsingHeader(
-                    "Virtual Devices", ImGuiTreeNodeFlags_DefaultOpen);
+                // Collapsed by default; open only while it has devices. Set
+                // once at start (devices restored from a previous session) and
+                // again when the list goes from empty to non-empty. The user
+                // can still collapse or expand it by hand in between.
+                {
+                    static bool s_hadVirtualDevices = false;
+                    static bool s_initialised       = false;
+                    const bool  hasVirtualDevices   = !vdm.GetDevices().empty();
+                    if (!s_initialised) {
+                        ImGui::SetNextItemOpen(hasVirtualDevices, ImGuiCond_Always);
+                        s_initialised = true;
+                    } else if (hasVirtualDevices && !s_hadVirtualDevices) {
+                        ImGui::SetNextItemOpen(true, ImGuiCond_Always);
+                    }
+                    s_hadVirtualDevices = hasVirtualDevices;
+                }
+                const bool vOpen = ImGui::CollapsingHeader("Virtual Devices");
 
                 if (vOpen) {
                     ImGui::Indent();

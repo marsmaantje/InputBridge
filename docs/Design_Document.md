@@ -1,10 +1,10 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.13.0 · revision 8 (stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
+Design document · app version 0.13.0 · revision 9 (new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
-InputBridge reads joystick, gamepad, steering wheel and flight stick input, streams it over OSC and WebSocket, and accepts haptic commands back. This document turns the user feedback received on 0.13.0 (twelve numbered items, 1a to 12, plus the later debug tab request, numbered 13) into stages with tasks, says what the source shows for each item, and gives the recommended order. It follows the layout of the Sledge2Resonite design documents.
+InputBridge reads joystick, gamepad, steering wheel and flight stick input, streams it over OSC and WebSocket, and accepts haptic commands back. This document turns the user feedback received on 0.13.0 (twelve numbered items, 1a to 12, plus the later requests numbered 13 and 14) into stages with tasks, says what the source shows for each item, and gives the recommended order. It follows the layout of the Sledge2Resonite design documents.
 
 **Goals**
 
@@ -65,6 +65,7 @@ The parts of the app that the feedback touches:
 | 11 | A constant value without a button press | The original wording was "whether an arbitrary number or just a simple ConnectionEstablished bool"; both examples come from the feedback, not from the app (see question 5). No source for one. Analog fields with no bound input are skipped; button overrides need a device (`instance_id != 0`); digital fields come only from button or analog-to-digital mappings | 5 |
 | 12 | Shareable controller mappings (for example `Resonite_PS4.json` for a team): "I suspect the `device_guid` field will break this process if someone else tries to load this mapping, is this true?" | **Yes, in part.** A profile stores the SDL joystick GUID of the device in every binding (`device_guid` in sources, haptic targets, button mappings, digital mappings, analog-to-digital and channel mix sources). On load and on every device connect, `MappingProfileStore::HandleDeviceConnectionChange` looks each GUID up among the connected devices (`guidMap`) and sets the runtime `instance_id`; no match gives `instance_id` 0, which the runtime treats as unbound. Nothing crashes and no warning is shown, the mapping simply does nothing. Details in 3.4 | 8 |
 | 13 | New request: an OSC and WebSocket debug tab that shows all sent and received messages, grouped by client IP and path with only the values updating, and received messages colour coded by whether they are known | Nothing like it exists. The nearest things are the `Debug Log` page (text lines, no grouping) and the `Recv:` lines in the OSC log. Sent messages are built in `OSCServer` and `WebSocketServer` and are not recorded anywhere; received messages carry their sender (`lo_message_get_source` for OSC). "Known" can be decided from data the app already has: the haptic table (`kHapticFields`) and the field paths and WebSocket keys of the active protocol definitions. This request contains 1a, so both are planned as one tab in stage 4 | 4 |
+| 14 | New request: the Virtual Devices section of the Devices pane should be collapsed by default unless it contains devices | `SidebarLayout.cpp` drew the header with `ImGuiTreeNodeFlags_DefaultOpen`, so it was always open at start, with the add form and "No virtual devices active." taking space | 2 |
 
 ### 3.2 Order inside a stage
 
@@ -101,7 +102,7 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | Stage | Feedback | Size | Status |
 | --- | --- | --- | --- |
 | 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | In progress: code written, new unit tests pass, not yet seen in the running app |
-| 2. Input display styles, icons and tooltips | 2a, 2b, 2c | M | In progress: styles, setting, tooltips and Input pane names coded, new unit tests pass, glyphs in combos and axis/hat names still open, not seen in the running app |
+| 2. Input display styles, icons and tooltips, Devices pane | 2a, 2b, 2c, 14 | M | In progress: styles, setting, tooltips and Input pane names coded, new unit tests pass, glyphs in combos and axis/hat names still open, not seen in the running app |
 | 3. Haptic command reference | 3 | M | Not started |
 | 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Not started |
 | 5. Constant outputs | 11 | M | Not started |
@@ -128,6 +129,10 @@ Same checks as 4b: the new `tests/test_input_display_style.cpp` (7 cases) compil
 - Devices pane: every button gets a tooltip with the other forms (in numbered mode as well). Mapping name style draws text names instead of glyphs.
 - Input pane: the button dropdown rows and the closed combo show the name in the chosen style, with the same tooltip. SpaceMouse bridge names are unchanged. The old text `Button 0` is now `B0` in SDL style, to match the Devices pane.
 - Not done yet: glyphs inside combo rows (Icon style shows the mapping name there for now), axis and hat names in the Input pane, the quick switch on the Devices and Input panes, the mapped OSC field in the tooltip, and the SDL name for gamepads (the style shows the raw index `B0`, not SDL's own gamepad button name, question 2).
+
+### 4d. Feedback 14 (12 December 2026)
+
+Done in `SidebarLayout.cpp`: the Virtual Devices header no longer has `DefaultOpen`. At start it is open only if virtual devices already exist, and it opens by itself when the list goes from empty to non-empty (so a device added from the form is visible); in between the user can collapse or expand it. The edited file passes the g++ syntax check apart from one error about the docking build of Dear ImGui that is not from this change. No test (the rule is two lines inside the draw code) and not seen in the running app. Adding a device from the collapsed state needs one click to open the header first, which follows from the request.
 
 ### 4a. Remaining work to completion (12 December 2026)
 
@@ -173,6 +178,7 @@ Three display styles for an input (from the reporter):
 The chosen style is drawn in the main text; the tooltip shows the other two, plus the raw index. Example: style Icon draws the glyph, the tooltip reads `Cross (mapping) · B0 (SDL)`.
 
 - [x] A setting `input_display_style` (Icon, Mapping name, SDL name) in preferences, replacing the two-way `show_named_inputs` toggle. Migrate the old value: icons on becomes Icon, off becomes SDL name. Default stays Icon.
+- [x] (feedback 14) Virtual Devices header collapsed by default, open only while it has devices.
 - [ ] A quick switch for it: a small combo or cycle button at the top of the Devices pane and the Input pane, plus the entry in Settings, so the user can change it where they are looking (feedback: "you should be able to change the current displaying").
 - [x] (buttons only; axes and hats open) One formatting function, `FormatInput(dev, kind, index, style)` returning main text, optional glyph and tooltip text. It lives next to `InputLabelProvider` and is the only place that decides the three strings.
 - [x] (buttons only; hats and axes open) Devices pane: draw by style and hover tooltip on every button, hat direction and axis with the two other names and the raw index. Same tooltip in the numbered mode.
