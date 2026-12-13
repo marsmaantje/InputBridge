@@ -231,3 +231,15 @@ target_include_directories(test_dpad_glyphs PRIVATE ${IB_SRC})
 target_compile_definitions(test_dpad_glyphs PRIVATE IB_FONTS_DIR="${CMAKE_SOURCE_DIR}/fonts/Kenney")
 target_link_libraries(test_dpad_glyphs PRIVATE GTest::gtest_main)
 gtest_discover_tests(test_dpad_glyphs)
+
+# test_haptic_field_table ──────────────────────────────────────────────────────
+# Checks the shared haptic path table (Network/HapticFieldTable.h) and that the
+# committed docs/Haptic_Reference.md equals the generated Markdown. No liblo.
+add_executable(test_haptic_field_table
+    test_haptic_field_table.cpp
+    ${IB_SRC}/Network/OSCSubchannel.cpp
+)
+target_include_directories(test_haptic_field_table PRIVATE ${IB_SRC})
+target_compile_definitions(test_haptic_field_table PRIVATE IB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(test_haptic_field_table PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_haptic_field_table)

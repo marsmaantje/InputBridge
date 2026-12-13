@@ -1,6 +1,6 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.13.0 · revision 13 (new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
+Design document · app version 0.13.0 · revision 14 (stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
@@ -104,7 +104,7 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | --- | --- | --- | --- |
 | 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | In progress: code written, new unit tests pass, not yet seen in the running app |
 | 2. Input display styles, icons and tooltips, Devices pane | 2a, 2b, 2c, 14 | M | Code complete (4c); builds and tests pass; none of the UI seen in the running app |
-| 3. Haptic command reference | 3 | M | Not started |
+| 3. Haptic command reference | 3 | M | Code written (4g); table, docs and generated reference tested; Output pane section only syntax checked, not seen in the running app |
 | 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Not started |
 | 5. Constant outputs | 11 | M | Not started |
 | 6. Editable field and category catalog | 5, 6, 7, 8 | L | Not started |
@@ -172,6 +172,18 @@ Open: which family the report was about is not known. If a family looks wrong on
 
 Done in `SidebarLayout.cpp`: the Virtual Devices header no longer has `DefaultOpen`. At start it is open only if virtual devices already exist, and it opens by itself when the list goes from empty to non-empty (so a device added from the form is visible); in between the user can collapse or expand it. The edited file passes the g++ syntax check apart from one error about the docking build of Dear ImGui that is not from this change. No test (the rule is two lines inside the draw code) and not seen in the running app. Adding a device from the collapsed state needs one click to open the header first, which follows from the request.
 
+### 4g. Stage 3, haptic command reference (13 December 2026)
+
+Found while starting: the table is not called `kHapticFields` in this tree. It was `kFieldHandlerSpecs` in `OSCServer.cpp` (finding 3 and task 1 of stage 3 use the old name).
+
+- `Network/HapticFieldTable.h` (new, no liblo): one row per command with field id, default path, type string, comma separated argument names, effect kind, side, WebSocket `effect` (and `effect_type` for the DualSense triggers), description and a legacy flag. `HapticEffectKind` moved here; `OSCServer::HapticEffectKind` is now an alias, so existing code is unchanged. `OSCServer::RebuildInputHandlersFor` registers its methods from this table. Helpers: `Signature`, `ExampleCommand` (an `oscsend` line), `HasSubchannelForm`, `GenerateMarkdown`.
+- `docs/Haptic_Reference.md` is generated from the table. `test_haptic_field_table` compares the file with the generator; run it with `IB_UPDATE_DOCS=1` to rewrite the file after a table change.
+- `README.md` and `protocols/README.md` now match the table (every row of 3.3 except the Wii rumble note, question 10). DualSense `off`: the type string `i` is right, `DispatchDualSenseOff` reads one argument (the id); the comment in the catalog is not the source of truth. The slot argument is documented as required on subchannel paths.
+- `UI/HapticReferencePanel.cpp` (new, in `CMakeLists.txt`): a "Command reference" header under the targets table in the Output pane, with path, type string, arguments, WebSocket names, the listening port, the configured virtual ids and a Copy button for an example message.
+- Tests: `tests/test_haptic_field_table.cpp`, 8 cases (unique path and type string, argument names match the type string, side only on trigger paths, subchannel form agrees with `ParseSubchannelPath`, example command, generated Markdown equals the committed file). They compile and pass with g++ and googletest 1.14.
+- Checked: the new panel passes a g++ syntax check against Dear ImGui (docking) and SDL3; `OutputMapper.cpp` and `OSCServer.cpp` show no errors from these changes (the remaining errors come from the stand-in liblo header and an older SDL3 than the project uses). Not checked: a full CMake build, the other test files, the panel in the running app.
+- Not done: the Protocols editor row (type string and argument names next to the path box). The WebSocket parser comment in `HapticParser.cpp` lists `wave_type` as 0 Sine, 1 Triangle, 2 SawtoothUp, 3 SawtoothDown; `HapticPeriodicType` has Square at 1, so that comment is out of date.
+
 ### 4a. Remaining work to completion (12 December 2026)
 
 Everything. Questions 1 to 5 (section 6) are partly answered; the open parts do not block stages 1 to 3.
@@ -232,14 +244,14 @@ The chosen style is drawn in the main text; the tooltip shows the other two, plu
 
 Feedback 3. Make the receive side visible, correct and written once.
 
-- [ ] Move the table of haptic fields (id, path, type string, effect kind, side) out of `OSCServer.cpp` into a header, for example `Network/HapticFieldTable.h`, with argument names and a one line description per field added. `OSCServer` registers its methods from it as it does now.
-- [ ] Add the subchannel form (`/haptic/<effect>/<slot>`, rumble, constant, periodic, condition only; gain has none) and the rule that the slot argument is still required, to the same header as data.
-- [ ] Output pane: a "Command reference" section below the target table. One row per effect with the OSC path, the type string, the argument names, an example message, the WebSocket `effect` name and a copy button. Show the listening port and the virtual device id of each target next to it (the id is the first argument).
-- [ ] Protocols editor: show the type string and argument names for a haptic input field in its row, next to the path edit box, and keep the `Reset` button to the default path.
-- [ ] Rewrite the haptic sections of `README.md` and `protocols/README.md` from the table (fixes every row of 3.3). Resolve the DualSense `off` arguments (type string `i` against the comment "no args") against `HapticDispatcher`.
-- [ ] Generate the Markdown reference from the table with a small script or a test helper, so the docs cannot drift again.
-- [ ] **(test)** Every entry of the table has a unique path and side, a type string whose length matches the argument names, and (for the subchannel effects) a matching `ParseSubchannelPath` result. Extend `test_osc_subchannel.cpp` and `test_haptic_parser.cpp`.
-- [ ] **(test)** The generated Markdown equals the committed Markdown.
+- [x] Move the table of haptic fields (id, path, type string, effect kind, side) out of `OSCServer.cpp` into a header, for example `Network/HapticFieldTable.h`, with argument names and a one line description per field added. `OSCServer` registers its methods from it as it does now.
+- [x] Add the subchannel form (`/haptic/<effect>/<slot>`, rumble, constant, periodic, condition only; gain has none) and the rule that the slot argument is still required, to the same header as data.
+- [x] (port and ids shown; the user-edited path is not shown, the defaults are; not seen on screen) Output pane: a "Command reference" section below the target table. One row per effect with the OSC path, the type string, the argument names, an example message, the WebSocket `effect` name and a copy button. Show the listening port and the virtual device id of each target next to it (the id is the first argument).
+- [ ] (not done) Protocols editor: show the type string and argument names for a haptic input field in its row, next to the path edit box, and keep the `Reset` button to the default path.
+- [x] Rewrite the haptic sections of `README.md` and `protocols/README.md` from the table (fixes every row of 3.3). Resolve the DualSense `off` arguments (type string `i` against the comment "no args") against `HapticDispatcher`.
+- [x] Generate the Markdown reference from the table with a small script or a test helper, so the docs cannot drift again.
+- [x] **(test)** Every entry of the table has a unique path and side, a type string whose length matches the argument names, and (for the subchannel effects) a matching `ParseSubchannelPath` result. Extend `test_osc_subchannel.cpp` and `test_haptic_parser.cpp`.
+- [x] **(test)** The generated Markdown equals the committed Markdown.
 
 ### Stage 4: OSC and WebSocket debug tab, and diagnostics (M)
 

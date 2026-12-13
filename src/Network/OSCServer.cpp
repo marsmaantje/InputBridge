@@ -1,6 +1,7 @@
 #include "App/Log.h"
 #include "Network/OSCServer.h"
 #include "Network/OSCSubchannel.h"
+#include "Network/HapticFieldTable.h"
 #include "Network/HapticDispatcher.h"
 #include "Mappers/OutputMapper.h"
 #include "Mappers/InputMapper.h"
@@ -42,7 +43,7 @@ namespace {
     const char* const kDefaultProtocol = "OSC Back Ally Racing";
 
     // OSC Paths for haptic/DualSense fields are now driven dynamically from
-    // the active input ProtocolDefinition - see kFieldHandlerSpecs and
+    // the active input ProtocolDefinition - see HapticFieldTable.h and
     // OSCServer::RebuildInputHandlers() below. The strings there double as
     // the built-in defaults used when no input definition is selected, or
     // when the selected one doesn't mention a given field.
@@ -57,55 +58,6 @@ namespace {
     const char* const kWheelButtons1Path = "/wheel/buttons/1";
     const char* const kWheelButtons2Path = "/wheel/buttons/2";
     const char* const kWheelButtons3Path = "/wheel/buttons/3";
-
-    // One entry per OSC-receivable haptic/DualSense field. fieldId matches
-    // FieldDescriptor::id in the input field catalog (see
-    // ProtocolRegistry.cpp's addIn(...) calls) so RebuildInputHandlers() can
-    // look up each field's *current*, possibly-user-customized oscPath.
-    // defaultPath/typespec double as the fallback used when no input
-    // definition is selected, or the selected one doesn't mention a field.
-    //
-    // Periodic has two entries sharing one fieldId: liblo distinguishes them
-    // by typespec, so both the "with wave_type" and legacy formats stay
-    // addressable on the same (default or user-chosen) path.
-    struct FieldHandlerSpec {
-        const char* fieldId;
-        const char* defaultPath;
-        const char* typespec;
-        OSCServer::HapticEffectKind kind;
-        const char* side; // "left" / "right" / nullptr
-    };
-
-    const FieldHandlerSpec kFieldHandlerSpecs[] = {
-        { "haptic_rumble",    "/haptic/rumble",    "iiffi",      OSCServer::HapticEffectKind::Rumble,   nullptr },
-        { "haptic_constant",  "/haptic/constant",  "iifi",       OSCServer::HapticEffectKind::Constant, nullptr },
-        { "haptic_periodic",  "/haptic/periodic",  "iiififfii",  OSCServer::HapticEffectKind::PeriodicNew,    nullptr },
-        { "haptic_periodic",  "/haptic/periodic",  "iififfii",   OSCServer::HapticEffectKind::PeriodicLegacy, nullptr },
-        { "haptic_condition", "/haptic/condition", "iiiffffffi", OSCServer::HapticEffectKind::Condition, nullptr },
-        { "haptic_gain",      "/haptic/gain",      "ii",         OSCServer::HapticEffectKind::Gain,      nullptr },
-        { "xbox_trigger",     "/haptic/xbox/trigger", "iiii",    OSCServer::HapticEffectKind::XboxTrigger, nullptr },
-
-        { "ds_trigger_left_feedback",   "/haptic/dualsense/trigger/left/feedback",   "iii",     OSCServer::HapticEffectKind::DsFeedback,  "left"  },
-        { "ds_trigger_right_feedback",  "/haptic/dualsense/trigger/right/feedback",  "iii",     OSCServer::HapticEffectKind::DsFeedback,  "right" },
-        { "ds_trigger_left_weapon",     "/haptic/dualsense/trigger/left/weapon",     "iiii",    OSCServer::HapticEffectKind::DsWeapon,    "left"  },
-        { "ds_trigger_right_weapon",    "/haptic/dualsense/trigger/right/weapon",    "iiii",    OSCServer::HapticEffectKind::DsWeapon,    "right" },
-        { "ds_trigger_left_vibration",  "/haptic/dualsense/trigger/left/vibration",  "iiii",    OSCServer::HapticEffectKind::DsVibration, "left"  },
-        { "ds_trigger_right_vibration", "/haptic/dualsense/trigger/right/vibration", "iiii",    OSCServer::HapticEffectKind::DsVibration, "right" },
-        { "ds_trigger_left_slope_feedback",  "/haptic/dualsense/trigger/left/slope_feedback",  "iiiii", OSCServer::HapticEffectKind::DsSlopeFeedback, "left"  },
-        { "ds_trigger_right_slope_feedback", "/haptic/dualsense/trigger/right/slope_feedback", "iiiii", OSCServer::HapticEffectKind::DsSlopeFeedback, "right" },
-        { "ds_trigger_left_multi_position_feedback",  "/haptic/dualsense/trigger/left/multi_position_feedback",  "iiiiiiiiiii", OSCServer::HapticEffectKind::DsMultiPositionFeedback, "left"  },
-        { "ds_trigger_right_multi_position_feedback", "/haptic/dualsense/trigger/right/multi_position_feedback", "iiiiiiiiiii", OSCServer::HapticEffectKind::DsMultiPositionFeedback, "right" },
-        { "ds_trigger_left_multi_position_vibration",  "/haptic/dualsense/trigger/left/multi_position_vibration",  "iiiiiiiiiiii", OSCServer::HapticEffectKind::DsMultiPositionVibration, "left"  },
-        { "ds_trigger_right_multi_position_vibration", "/haptic/dualsense/trigger/right/multi_position_vibration", "iiiiiiiiiiii", OSCServer::HapticEffectKind::DsMultiPositionVibration, "right" },
-        { "ds_trigger_left_bow",        "/haptic/dualsense/trigger/left/bow",        "iiiii",   OSCServer::HapticEffectKind::DsBow,       "left"  },
-        { "ds_trigger_right_bow",       "/haptic/dualsense/trigger/right/bow",       "iiiii",   OSCServer::HapticEffectKind::DsBow,       "right" },
-        { "ds_trigger_left_galloping",  "/haptic/dualsense/trigger/left/galloping",  "iiiiii",  OSCServer::HapticEffectKind::DsGalloping, "left"  },
-        { "ds_trigger_right_galloping", "/haptic/dualsense/trigger/right/galloping", "iiiiii",  OSCServer::HapticEffectKind::DsGalloping, "right" },
-        { "ds_trigger_left_machine",    "/haptic/dualsense/trigger/left/machine",    "iiiiiii", OSCServer::HapticEffectKind::DsMachine,   "left"  },
-        { "ds_trigger_right_machine",   "/haptic/dualsense/trigger/right/machine",   "iiiiiii", OSCServer::HapticEffectKind::DsMachine,   "right" },
-        { "ds_trigger_left_off",        "/haptic/dualsense/trigger/left/off",        "i",       OSCServer::HapticEffectKind::DsOff,       "left"  },
-        { "ds_trigger_right_off",       "/haptic/dualsense/trigger/right/off",       "i",       OSCServer::HapticEffectKind::DsOff,       "right" },
-    };
 }
 
 static std::atomic<bool> s_isDestroyed{false};
@@ -251,8 +203,8 @@ void OSCServer::RebuildInputHandlersFor(const std::string& inputDefinitionId) {
     std::lock_guard<std::mutex> lock(m_handlerMutex);
     ClearInputHandlers();
 
-    for (const auto& spec : kFieldHandlerSpecs) {
-        std::string path = spec.defaultPath;
+    for (const auto& spec : HapticFieldTable::kEntries) {
+        std::string path = spec.path;
         bool enabled = true;
 
         if (def) {

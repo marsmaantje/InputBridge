@@ -5,6 +5,10 @@
 #include "Haptics/HapticDevice.h"
 #include "Devices/Wiimote/WiimoteVirtualBridge.h"
 #include "Devices/Wiimote/WiimoteDevice.h"
+#include "UI/HapticReferencePanel.h"
+#ifdef ENABLE_OSC
+#include "Network/OSCServer.h"
+#endif
 #include <algorithm>
 #include <memory>
 #include <map>
@@ -283,6 +287,17 @@ void OutputMapper::DrawContentOnly() {
         m_active_targets->erase(m_active_targets->begin() + targetToDelete);
         inputMapper.SaveCurrentProfile();
     }
+
+    ImGui::Spacing();
+    std::vector<int> virtualIds;
+    virtualIds.reserve(m_active_targets->size());
+    for (const auto& t : *m_active_targets) virtualIds.push_back(t.virtual_id);
+#ifdef ENABLE_OSC
+    const int receivePort = OSCServer::GetInstance().GetReceivePort();
+#else
+    const int receivePort = 9068;
+#endif
+    HapticReferencePanel::Draw(receivePort, virtualIds);
 }
 
 void OutputMapper::Update() {

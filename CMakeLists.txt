@@ -334,6 +334,7 @@ add_executable(InputBridge
     src/UI/ThemeManager.cpp
     src/UI/AboutWindow.cpp
     src/UI/DebugLogPanel.cpp
+    src/UI/HapticReferencePanel.cpp
     src/UI/FontManager.cpp
     src/UI/DeviceIconProvider.cpp
     src/UI/DevicePanel.cpp

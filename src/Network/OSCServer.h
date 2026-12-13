@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Network/HapticFieldTable.h"
+
 #include <string>
 #include <functional>
 #include <atomic>
@@ -48,13 +50,7 @@ public:
     // kinds) is a stable string literal ("left"/"right"), never owned.
     // Public because the file-scope kFieldHandlerSpecs table in OSCServer.cpp
     // needs to name these values outside the class.
-    enum class HapticEffectKind {
-        Rumble, Constant, PeriodicNew, PeriodicLegacy, Condition, Gain,
-        XboxTrigger,
-        DsFeedback, DsWeapon, DsVibration, DsSlopeFeedback,
-        DsMultiPositionFeedback, DsMultiPositionVibration,
-        DsBow, DsGalloping, DsMachine, DsOff
-    };
+    using HapticEffectKind = ::HapticEffectKind; // defined in HapticFieldTable.h
 
     OSCServer();
     ~OSCServer();

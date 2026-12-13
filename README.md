@@ -63,19 +63,22 @@ See the [Wiki](../../wiki) for a full step-by-step guide and reference documenta
 
 Sends analog, digital, sensor, battery, analog-to-digital, and channel-mixed data over UDP. Defaults: send `127.0.0.1:9066`, receive `9068`.
 
-Incoming haptic paths - both short and long forms are always active:
+Incoming haptic commands (default paths; each can be changed in the Protocols editor). The first argument is always the virtual device id, and the `slot` argument is required wherever it is listed:
 
 ```text
-/haptic/rumble          iiffi   deviceId, slot, low_freq, high_freq, duration_ms
-/haptic/constant        iifi    deviceId, slot, strength, duration_ms
-/haptic/periodic        iiififfii  deviceId, slot, wave_type, strength, period, magnitude, offset, phase, duration_ms
-/haptic/condition       iiiffffffi deviceId, slot, condition_type, right_sat, left_sat, right_coeff, left_coeff, deadband, center, duration_ms
-/haptic/gain            ii      deviceId, gain (0–100)
+/haptic/rumble          iiffi      id, slot, low_freq, high_freq, duration_ms
+/haptic/constant        iifi       id, slot, strength, duration_ms
+/haptic/periodic        iiififfii  id, slot, wave_type, strength, period, magnitude, offset, phase, duration_ms
+/haptic/condition       iiiffffffi id, slot, ctype, right_sat, left_sat, right_coeff, left_coeff, deadband, center, duration_ms
+/haptic/gain            ii         id, gain (0-100)
+/haptic/xbox/trigger    iiii       id, left_intensity, right_intensity, duration_ms
 ```
 
-Subchannel paths encode the slot in the URL (`/haptic/rumble/0`, `/haptic/rumble/1`, …) for hosts like Resonite that allow only one message per path per frame.
+Subchannel paths (`/haptic/rumble/0`, `/haptic/rumble/1`, ... for rumble, constant, periodic and condition) give each slot its own path for hosts like Resonite that allow only one message per path per frame. The arguments are the same as on the fixed path, including `slot`, which is the value that is used. `/haptic/gain` has no subchannel form.
 
-DualSense adaptive triggers use `/haptic/dualsense_trigger_{left|right}_{feedback|weapon|vibration|bow|galloping|machine|off}`.
+DualSense adaptive triggers use `/haptic/dualsense/trigger/{left|right}/{feedback|weapon|vibration|slope_feedback|multi_position_feedback|multi_position_vibration|bow|galloping|machine|off}`, each with its own argument list.
+
+The complete list, with argument names and the WebSocket `effect` names, is in [docs/Haptic_Reference.md](docs/Haptic_Reference.md). It is generated from `src/Network/HapticFieldTable.h`, and the same table is shown in the Output pane.
 
 ### WebSocket Server
 

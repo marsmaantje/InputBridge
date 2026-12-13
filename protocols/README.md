@@ -157,11 +157,14 @@ Standard OSC haptic messages often use a "slot" argument. For clients that can o
 * `/haptic/rumble/0` (Addresses haptic slot 0)
 * `/haptic/constant/1` (Addresses haptic slot 1)
 
-**Argument Formats:**
-* **Rumble:** `(int virtual_id, float low_freq, float high_freq, int duration_ms)`
-* **Constant:** `(int virtual_id, float magnitude, int duration_ms)`
-* **Periodic:** `(int virtual_id, int wave_type, float magnitude, int period, float phase, int duration, int attack, int fade)`
-* **Condition:** `(int virtual_id, int type, float L_coeff, float R_coeff, float L_sat, float R_sat, float deadband, float center, int duration)`
+**Argument formats:** identical to the fixed path, with `slot` still present as the second argument (the path only gives the message a unique address):
+
+* **Rumble:** `iiffi` - `id, slot, low_freq, high_freq, duration_ms`
+* **Constant:** `iifi` - `id, slot, strength, duration_ms`
+* **Periodic:** `iiififfii` - `id, slot, wave_type, strength, period, magnitude, offset, phase, duration_ms` (legacy `iififfii` has no `wave_type`)
+* **Condition:** `iiiffffffi` - `id, slot, ctype, right_sat, left_sat, right_coeff, left_coeff, deadband, center, duration_ms`
+
+The full table for all haptic paths, including the DualSense triggers, is in [../docs/Haptic_Reference.md](../docs/Haptic_Reference.md) (generated from `src/Network/HapticFieldTable.h`).
 
 ---
 
