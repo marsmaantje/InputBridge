@@ -102,10 +102,10 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 
 | Stage | Feedback | Size | Status |
 | --- | --- | --- | --- |
-| 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | Tested by the reporter: Ctrl+Click hint, range tooltip and save/load work. Code complete except the layout audit of the remaining tables, which reading found nothing to change in (they use full-width combos with no trailing item); needs a look at narrow widths and scales in the running app |
-| 2. Input display styles, icons and tooltips, Devices pane | 2a, 2b, 2c, 14 | M | Code complete (4c); Virtual Devices header confirmed collapsed by default; SDL identifiers stay as shown (question 2 closed); the rest of the UI not yet seen with real controllers |
-| 3. Haptic command reference | 3 | M | Code written (4g); table, docs and generated reference tested; Output pane section only syntax checked, not seen in the running app |
-| 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Code written (4h); store, payload splitter and classifier tested (27 tests); capture hooks and pages compile-checked (WebSocket hooks too, against uWebSockets and current SDL3); not seen in the running app |
+| 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | Code complete. Pen button, Ctrl+Click hint, range tooltip and save/load confirmed by the reporter; narrow widths and UI scales still to check |
+| 2. Input display styles, icons and tooltips, Devices pane | 2a, 2b, 2c, 14 | M | Complete; input names and icons confirmed correct by the reporter |
+| 3. Haptic command reference | 3 | M | Code complete; Output pane reference seen by the reporter, its height fix and the Protocols editor line not yet seen |
+| 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Complete; Diagnostics page confirmed working by the reporter |
 | 5. Constant outputs | 11 | M | Not started |
 | 6. Editable field and category catalog | 5, 6, 7, 8 | L | Not started |
 | 7. Application icon | 4 | M | Not started |
@@ -206,9 +206,20 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 - The plain text output preview is removed from the Input page and from Diagnostics (feedback 1b is now met by the tabs, not by moving the text). `InputMapper::GetOutputPreview` and `OutputRuntimeUpdater::GetOutputPreview` still exist in the code, unused by the UI, so the planned preview test can still be written against them.
 - Compile-checked only (g++, ImGui, SDL3, uWebSockets); not seen in the running app.
 
-### 4a. Remaining work to completion (12 December 2026)
+### 4j. Follow-up changes (13 December 2026)
 
-Everything. Questions 1 to 5 (section 6) are partly answered; the open parts do not block stages 1 to 3.
+- Diagnostics: "Types" shows data type names; details open in a modal (Close button, title bar close, Esc); magnifying glass sidebar icon; wider Types column; fixed test message for T, F, N and I.
+- Shorter hover tooltips across the app.
+- Output pane command reference: one summary line with details in a tooltip, taller scrolling table with a frozen header.
+- Protocols editor: haptic input fields show their type string and argument names.
+- Input page: Delete and channel mix buttons wrap in narrow space.
+- Version 0.14.0-alpha; "Floofy" added to the beta testers.
+- Checked: Linux build without X11 or Wayland, 582 tests pass. Windows and macOS not built.
+
+### 4a. Remaining work to completion (13 December 2026)
+
+- On-screen check of narrow widths and UI scales (stage 1), the command reference height and the Protocols editor argument line (stage 3).
+- Stages 5 to 9: not started.
 
 ## 5. Recommended stages
 
@@ -218,8 +229,8 @@ Feedback 10 and 9. Two small fixes that unblock the channel mix, the first thing
 
 Typing a weight (10):
 
-- [ ] Reproduce on the Input page (confirmed by the reporter: no pen button on the weight sliders) at the default window width and ui scale, and with `Slider Edit Buttons` on and off.
-- [ ] (partly done: the weight rows and the Inv, DZ, Range, Min and Max row now wrap; the other tables still to audit) Audit every table and row on the Input page for widgets that ignore their column: list each `SetNextItemWidth(-FLT_MIN)`, fixed width or `SameLine` that is wider than the cell (combos with a button after them, the range min/max fields, delete buttons, the sensor and channel mix rows). Fix them with one layout helper that takes the cell width, subtracts the trailing buttons and clamps, instead of per-site numbers.
+- [x] (13 December: reporter confirms the pen button is there) Reproduce on the Input page (confirmed by the reporter: no pen button on the weight sliders) at the default window width and ui scale, and with `Slider Edit Buttons` on and off.
+- [x] (13 December: remaining button rows now wrap when the cell is narrow; checked by reading and building, not on screen) (partly done: the weight rows and the Inv, DZ, Range, Min and Max row now wrap; the other tables still to audit) Audit every table and row on the Input page for widgets that ignore their column: list each `SetNextItemWidth(-FLT_MIN)`, fixed width or `SameLine` that is wider than the cell (combos with a button after them, the range min/max fields, delete buttons, the sensor and channel mix rows). Fix them with one layout helper that takes the cell width, subtracts the trailing buttons and clamps, instead of per-site numbers.
 - [x] In `EditableSlider.cpp` reserve the pen button width in the slider width (use `-(penWidth + ItemSpacing.x)` instead of `-FLT_MIN` at the call sites, or let `UI::SliderFloat` do it when the remaining width is negative). Fixing it in the widget covers every table that uses it.
 - [ ] Check the result at narrow window widths, at the smallest and largest UI scale, and with the sidebar open and collapsed.
 - [x] Widen the weight column (done: 150 px; resizable not done) with a sensible minimum (`WidthFixed 120` is the cause of the clip).
@@ -269,7 +280,7 @@ Feedback 3. Make the receive side visible, correct and written once.
 - [x] Move the table of haptic fields (id, path, type string, effect kind, side) out of `OSCServer.cpp` into a header, for example `Network/HapticFieldTable.h`, with argument names and a one line description per field added. `OSCServer` registers its methods from it as it does now.
 - [x] Add the subchannel form (`/haptic/<effect>/<slot>`, rumble, constant, periodic, condition only; gain has none) and the rule that the slot argument is still required, to the same header as data.
 - [x] (port and ids shown; the user-edited path is not shown, the defaults are; not seen on screen) Output pane: a "Command reference" section below the target table. One row per effect with the OSC path, the type string, the argument names, an example message, the WebSocket `effect` name and a copy button. Show the listening port and the virtual device id of each target next to it (the id is the first argument).
-- [ ] (not done) Protocols editor: show the type string and argument names for a haptic input field in its row, next to the path edit box, and keep the `Reset` button to the default path.
+- [x] (13 December: argument line under the path; not seen on screen) (not done) Protocols editor: show the type string and argument names for a haptic input field in its row, next to the path edit box, and keep the `Reset` button to the default path.
 - [x] Rewrite the haptic sections of `README.md` and `protocols/README.md` from the table (fixes every row of 3.3). Resolve the DualSense `off` arguments (type string `i` against the comment "no args") against `HapticDispatcher`.
 - [x] Generate the Markdown reference from the table with a small script or a test helper, so the docs cannot drift again.
 - [x] **(test)** Every entry of the table has a unique path and side, a type string whose length matches the argument names, and (for the subchannel effects) a matching `ParseSubchannelPath` result. Extend `test_osc_subchannel.cpp` and `test_haptic_parser.cpp`.
@@ -302,7 +313,7 @@ Tasks:
 - [x] Row detail on click: all arguments in full, the raw type string, the known reason, and a copy button for the path and for a ready-to-send test message.
 - [x] Values of a type the viewer does not know (blobs, strings) are shown as the type plus a short text; a malformed message never crashes the UI.
 - [x] Bound the store (maximum peers and paths, the oldest quiet entry is dropped) so a port scan or a noisy sender cannot grow it without limit. Show a notice when an entry was dropped.
-- [ ] (not built) Optional on haptic paths: show whether a target accepted the command (virtual id found or not). Build it only if the capture can reach `HapticDispatcher` cheaply, otherwise leave it for later.
+- [x] (covered by the classifier: an id with no target shows as inactive with the reason; this is not a confirmation that the device played the effect) (not built) Optional on haptic paths: show whether a target accepted the command (virtual id found or not). Build it only if the capture can reach `HapticDispatcher` cheaply, otherwise leave it for later.
 - [x] Settings: option to keep the capture on while the tab is closed, off by default. Option to save the current table to a text file for a bug report.
 
 Diagnostics (1b):
@@ -317,7 +328,7 @@ Tests:
 - [x] **(test)** The same path from two peers gives two rows; an in and an out message on the same path give two rows.
 - [x] **(test)** `ClassifyPath` (named `ClassifyReceived`; tested on a hand built index, `BuildPathIndex` itself needs `ProtocolRegistry` and has no test): every entry of the haptic table with a target is Active, subchannel paths are Active, a field path of the active definition is Active, the same path in a non-active saved definition is InactiveKnown, a made up path is Unknown, and switching the active definition flips Active and InactiveKnown without a restart.
 - [x] **(test)** Capture is off by default and sending with capture off creates no records.
-- [ ] (not done, needs the profile store and device manager) **(test)** `GetOutputPreview` called twice in a row leaves `digitalToggleStates` unchanged.
+- [x] (13 December: replaced by a static_assert that the preview takes the profile as const; no runtime test) (not done, needs the profile store and device manager) **(test)** `GetOutputPreview` called twice in a row leaves `digitalToggleStates` unchanged.
 
 ### Stage 5: constant outputs (M)
 

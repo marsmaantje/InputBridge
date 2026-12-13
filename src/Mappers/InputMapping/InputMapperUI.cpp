@@ -930,7 +930,7 @@ void InputMapperUI::DrawDigitalOutputSection(MappingProfile& profile, const Prot
                     m_Listener.StartListening(InputBindingListener::Type::Digital, "digital", i, m_DeviceManager);
                 ImGui::SetItemTooltip("Click to bind a button.");
             }
-            ImGui::SameLine();
+            SameLineIfFits(ImGui::CalcTextSize("Delete").x + ImGui::GetStyle().FramePadding.x * 2);
             if (ImGui::Button("Delete")) toDelete = i;
             if (rc) changed = true;
             ImGui::PopID();
@@ -1045,7 +1045,7 @@ void InputMapperUI::DrawButtonToAnalogSection(MappingProfile& profile, const Pro
                     m_Listener.StartListening(InputBindingListener::Type::Digital, "button_analog", i, m_DeviceManager);
                 ImGui::SetItemTooltip("Click to bind a button.");
             }
-            ImGui::SameLine();
+            SameLineIfFits(ImGui::CalcTextSize("Delete").x + ImGui::GetStyle().FramePadding.x * 2);
             if (ImGui::Button("Delete")) bToDelete = i;
             if (rc) changed = true;
             ImGui::PopID();
@@ -1103,16 +1103,16 @@ void InputMapperUI::DrawChannelMixSection(MappingProfile& profile, const Protoco
             ImGui::EndCombo();
         }
         ImGui::SetItemTooltip("Output analog field this mix writes to.");
-        ImGui::SameLine();
+        SameLineIfFits(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize("Clamp [-1..1]").x);
         if (ImGui::Checkbox("Clamp [-1..1]", &mix.clamp_output)) rc = true;
         ImGui::SetItemTooltip("Clamp the summed output to the [-1, 1] range.");
-        ImGui::SameLine();
+        SameLineIfFits(ImGui::CalcTextSize("Add Source").x + ImGui::GetStyle().FramePadding.x * 2);
         if (ImGui::Button("Add Source")) {
             mix.sources.push_back({});
             rc = true;
         }
         ImGui::SetItemTooltip("Add another analog source to this mix.");
-        ImGui::SameLine();
+        SameLineIfFits(ImGui::CalcTextSize("Delete Mix").x + ImGui::GetStyle().FramePadding.x * 2);
         if (ImGui::Button("Delete Mix")) mixToDelete = mi;
 
         // -- Sources table --------------------------------------------
@@ -1311,7 +1311,7 @@ void InputMapperUI::DrawAnalogToDigitalSection(MappingProfile& profile, const Pr
                         m_Listener.StartListening(InputBindingListener::Type::Axis, a2dId, -1, m_DeviceManager);
                     ImGui::SetItemTooltip("Click to bind an analog axis.");
                 }
-                ImGui::SameLine();
+                SameLineIfFits(ImGui::CalcTextSize("Delete").x + ImGui::GetStyle().FramePadding.x * 2);
                 if (ImGui::Button("Delete")) a2dToDelete = i;
             }
 

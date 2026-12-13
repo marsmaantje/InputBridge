@@ -2,25 +2,25 @@
 #include "Network/HapticFieldTable.h"
 #include "imgui.h"
 #include <SDL3/SDL_clipboard.h>
+#include <algorithm>
 #include <string>
 
 namespace {
 
+// One line above the table; the details are in the tooltip so the table keeps its height.
 void DrawIntro(int receivePort, const std::vector<int>& virtualIds) {
-    ImGui::TextWrapped("Send these OSC messages to port %d. The first argument is the virtual device id of a target above%s.",
-                       receivePort, virtualIds.empty() ? " (no targets yet)" : "");
-    if (!virtualIds.empty()) {
-        std::string ids;
-        for (int id : virtualIds) {
-            if (!ids.empty()) ids += ", ";
-            ids += std::to_string(id);
-        }
-        ImGui::Text("Configured ids: %s", ids.c_str());
+    std::string ids;
+    for (int id : virtualIds) {
+        if (!ids.empty()) ids += ", ";
+        ids += std::to_string(id);
     }
-    ImGui::TextWrapped("Paths shown are the defaults; a path changed in the Protocols editor replaces them. "
-                       "Rumble, constant, periodic and condition also accept /haptic/<effect>/<slot>. "
-                       "The slot argument is still required and is the one that is used.");
-    ImGui::Spacing();
+    ImGui::Text("OSC port %d, target ids: %s", receivePort, ids.empty() ? "none" : ids.c_str());
+    ImGui::SameLine();
+    ImGui::TextDisabled("(?)");
+    ImGui::SetItemTooltip("The first argument is the target id.\n"
+                          "Paths are defaults; the Protocols editor can change them.\n"
+                          "Rumble, constant, periodic and condition also accept\n"
+                          "/haptic/<effect>/<slot>; the slot argument is still used.");
 }
 
 void DrawRow(const HapticFieldTable::Entry& e, int receivePort, int index) {
@@ -64,8 +64,12 @@ void HapticReferencePanel::Draw(int receivePort, const std::vector<int>& virtual
     DrawIntro(receivePort, virtualIds);
 
     constexpr ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                                      ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollX;
-    if (!ImGui::BeginTable("HapticCommandReference", 5, flags)) return;
+                                      ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollX |
+                                      ImGuiTableFlags_ScrollY;
+    // Fill the rest of the pane, but never less than about twelve rows.
+    const float height = std::max(ImGui::GetContentRegionAvail().y, ImGui::GetFrameHeightWithSpacing() * 12.f);
+    if (!ImGui::BeginTable("HapticCommandReference", 5, flags, ImVec2(0.f, height))) return;
+    ImGui::TableSetupScrollFreeze(0, 1);
 
     ImGui::TableSetupColumn("OSC path",   ImGuiTableColumnFlags_WidthFixed, 330.0f);
     ImGui::TableSetupColumn("Types",      ImGuiTableColumnFlags_WidthFixed, 110.0f);

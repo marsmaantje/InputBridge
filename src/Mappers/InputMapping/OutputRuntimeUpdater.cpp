@@ -1,3 +1,4 @@
+#include <type_traits>
 #include "OutputRuntimeUpdater.h"
 
 #include "Devices/DeviceManager.h"
@@ -482,6 +483,12 @@ bool OutputRuntimeUpdater::Update(MappingProfile& profile, const ProtocolDefinit
     m_LastBroadcastTime = SDL_GetTicks();
     return true;
 }
+
+// The preview must not change the profile (toggle states in particular).
+static_assert(std::is_same_v<decltype(&OutputRuntimeUpdater::GetOutputPreview),
+                             std::string (OutputRuntimeUpdater::*)(const MappingProfile&, const ProtocolDefinition*, int,
+                                                                   const DeviceManager&,
+                                                                   const std::vector<std::string>&) const>);
 
 std::string OutputRuntimeUpdater::GetOutputPreview(const MappingProfile& profile, const ProtocolDefinition* outDef,
                                                     int selectedProtocolView, const DeviceManager& dm,

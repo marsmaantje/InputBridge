@@ -1,3 +1,4 @@
+#include "Network/HapticFieldTable.h"
 #include "App/Log.h"
 #include "ProtocolEditorWindow.h"
 #include "ProtocolRegistry.h"
@@ -1376,6 +1377,14 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                         if (ImGui::IsItemHovered() && !isDefaultPath) {
                             ImGui::SetTooltip("Revert to the default safe path:\n%s",
                                                fd.defaultOscPath.c_str());
+                        }
+
+                        // Haptic fields: what a sender has to put after the path.
+                        for (const auto& entry : HapticFieldTable::kEntries) {
+                            if (entry.legacy || fd.id != entry.fieldId) continue;
+                            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                            ImGui::TextWrapped("Arguments: %s", HapticFieldTable::Signature(entry).c_str());
+                            ImGui::PopStyleColor();
                         }
                     } else {
                         char keyBuffer[128];
