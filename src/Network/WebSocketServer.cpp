@@ -36,9 +36,9 @@ namespace {
             store.Push(r, now);
             return;
         }
-        r.types = "json";
         for (auto& row : NetDebug::SplitWebSocketPayload(payload)) {
             r.path = row.path;
+            r.types = row.type;
             r.args.assign(1, row.value);
             r.hasNumber = row.hasNumber;
             r.number = row.number;

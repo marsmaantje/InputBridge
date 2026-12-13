@@ -294,3 +294,19 @@ TEST(NetDebugClassifier, BadgeTextNeverRelyOnColourAlone) {
     EXPECT_STREQ(StateBadge(MatchState::InactiveKnown), "inactive");
     EXPECT_STREQ(StateBadge(MatchState::Unknown), "unknown");
 }
+
+TEST(NetworkDebugTypes, OscBooleanTypeDoesNotFollowValue) {
+    NetDebug::Entry e;
+    e.types = "iTf";
+    EXPECT_EQ(NetDebug::DataTypeLabel(e), "int, bool, float");
+    e.types = "iFf";
+    EXPECT_EQ(NetDebug::DataTypeLabel(e), "int, bool, float");
+}
+
+TEST(NetworkDebugTypes, WebSocketRowsReportValueType) {
+    const auto rows = NetDebug::SplitWebSocketPayload(R"({"a":true,"b":1,"c":"x"})");
+    ASSERT_EQ(rows.size(), 3u);
+    EXPECT_EQ(rows[0].type, "bool");
+    EXPECT_EQ(rows[1].type, "number");
+    EXPECT_EQ(rows[2].type, "string");
+}

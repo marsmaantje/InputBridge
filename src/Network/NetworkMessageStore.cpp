@@ -152,4 +152,29 @@ std::string PeerGroupLabel(const Entry& e) {
     return s;
 }
 
+std::string DataTypeLabel(const Entry& e) {
+    if (e.transport != Transport::Osc) return e.types;
+    std::string s;
+    for (const char tag : e.types) {
+        if (!s.empty()) s += ", ";
+        switch (tag) {
+        case 'i': s += "int"; break;
+        case 'h': s += "int64"; break;
+        case 'f': s += "float"; break;
+        case 'd': s += "double"; break;
+        case 's': s += "string"; break;
+        case 'S': s += "symbol"; break;
+        case 'c': s += "char"; break;
+        case 'b': s += "blob"; break;
+        case 'm': s += "midi"; break;
+        case 't': s += "timetag"; break;
+        case 'T': case 'F': s += "bool"; break;
+        case 'N': s += "nil"; break;
+        case 'I': s += "infinitum"; break;
+        default:  s += tag; break;
+        }
+    }
+    return s;
+}
+
 } // namespace NetDebug

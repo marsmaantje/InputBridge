@@ -123,4 +123,9 @@ inline uint64_t NowMs() {
 /// "key" text for a row filter and for grouping: "OSC in 127.0.0.1:5000".
 std::string PeerGroupLabel(const Entry& e);
 
+/// Data type names for an entry, as shown in the "Types" column. OSC tags become
+/// names, one per argument; OSC encodes a boolean's value in its tag (T / F), so
+/// both read "bool". WebSocket entries already carry a name.
+std::string DataTypeLabel(const Entry& e);
+
 } // namespace NetDebug

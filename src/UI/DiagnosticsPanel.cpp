@@ -139,7 +139,7 @@ std::string BuildReport(const std::vector<Entry>& all, uint64_t now) {
     std::ostringstream os;
     os << "InputBridge network debug, " << all.size() << " rows\n";
     for (const Entry& e : all) {
-        os << PeerGroupLabel(e) << "  " << e.path << "  [" << e.types << "]  " << ValueText(e)
+        os << PeerGroupLabel(e) << "  " << e.path << "  [" << DataTypeLabel(e) << "]  " << ValueText(e)
            << "  changes=" << e.changeCount << " rate=" << e.ratePerSec << "/s last=" << AgeText(now, e.lastSeenMs) << " ago";
         if (e.direction == Direction::In) {
             std::optional<int> id;
@@ -206,7 +206,7 @@ void DrawDetail(const std::vector<Entry>& all, int oscPort, int wsPort) {
     ImGui::Separator();
     ImGui::Text("Details: %s", sel->path.c_str());
     ImGui::TextDisabled("%s", PeerGroupLabel(*sel).c_str());
-    ImGui::Text("Type string: %s", sel->types.c_str());
+    ImGui::Text("Types: %s", DataTypeLabel(*sel).c_str());
     ImGui::Text("Messages: %llu, changes: %llu", static_cast<unsigned long long>(sel->messageCount),
                 static_cast<unsigned long long>(sel->changeCount));
 
@@ -314,7 +314,7 @@ void DrawView(View view, const std::vector<Entry>& all, uint64_t now) {
             }
 
             ImGui::TableSetColumnIndex(2);
-            ImGui::TextUnformatted(e.types.c_str());
+            ImGui::TextUnformatted(DataTypeLabel(e).c_str());
 
             ImGui::TableSetColumnIndex(3);
             ImGui::TextUnformatted(ValueText(e).c_str());

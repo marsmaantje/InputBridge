@@ -23,6 +23,7 @@ namespace NetDebug {
 struct PayloadRow {
     std::string path;
     std::string value;   ///< compact JSON text of the value, or the plain text
+    std::string type;    ///< "bool", "number", "string", "array", "object", "null" or "text"
     bool        hasNumber = false;
     float       number = 0.f;
 };
@@ -39,10 +40,19 @@ inline std::vector<PayloadRow> SplitWebSocketPayload(std::string_view payload, s
     if (j.is_discarded() || !j.is_object()) {
         PayloadRow r;
         r.path = "(text)";
+        r.type = "text";
         r.value = CutText(std::string(payload), maxValueChars);
         rows.push_back(std::move(r));
         return rows;
     }
+
+    // All JSON numbers are "number": many senders write 1.0 as 1, so telling
+    // int from float would make the type change along with the value.
+    auto typeName = [](const nlohmann::json& v) -> std::string {
+        if (v.is_boolean()) return "bool";
+        if (v.is_number())  return "number";
+        return v.type_name(); // "string", "array", "object", "null"
+    };
 
     auto number = [](const nlohmann::json& v, PayloadRow& r) {
         if (v.is_number()) { r.hasNumber = true; r.number = v.get<float>(); }
@@ -55,6 +65,7 @@ inline std::vector<PayloadRow> SplitWebSocketPayload(std::string_view payload, s
         if (j.contains("effect_type") && j["effect_type"].is_string())
             r.path += "/" + j["effect_type"].get<std::string>();
         r.value = CutText(j.dump(), maxValueChars);
+        r.type = "object";
         rows.push_back(std::move(r));
         return rows;
     }
@@ -63,11 +74,12 @@ inline std::vector<PayloadRow> SplitWebSocketPayload(std::string_view payload, s
         PayloadRow r;
         r.path = it.key();
         r.value = CutText(it.value().is_string() ? it.value().get<std::string>() : it.value().dump(), maxValueChars);
+        r.type = typeName(it.value());
         number(it.value(), r);
         rows.push_back(std::move(r));
     }
     if (rows.empty()) {
-        PayloadRow r; r.path = "(empty object)"; rows.push_back(std::move(r));
+        PayloadRow r; r.path = "(empty object)"; r.type = "object"; rows.push_back(std::move(r));
     }
     return rows;
 }
