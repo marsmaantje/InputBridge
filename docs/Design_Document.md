@@ -1,10 +1,10 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.14.0-alpha · revision 16 (Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
+Design document · app version 0.14.0-alpha · revision 17 (new feedback item 16, side by side send and receive view on Diagnostics, added and coded; Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
-InputBridge reads joystick, gamepad, steering wheel and flight stick input, streams it over OSC and WebSocket, and accepts haptic commands back. This document turns the user feedback received on 0.13.0 (twelve numbered items, 1a to 12, plus the later requests numbered 13 to 15) into stages with tasks for the 0.14.0 release, says what the source shows for each item, and gives the recommended order. It follows the layout of the Sledge2Resonite design documents.
+InputBridge reads joystick, gamepad, steering wheel and flight stick input, streams it over OSC and WebSocket, and accepts haptic commands back. This document turns the user feedback received on 0.13.0 (twelve numbered items, 1a to 12, plus the later requests numbered 13 to 16) into stages with tasks for the 0.14.0 release, says what the source shows for each item, and gives the recommended order. It follows the layout of the Sledge2Resonite design documents.
 
 **Goals**
 
@@ -67,6 +67,7 @@ The parts of the app that the feedback touches:
 | 13 | New request: an OSC and WebSocket debug tab that shows all sent and received messages, grouped by client IP and path with only the values updating, and received messages colour coded by whether they are known | Nothing like it exists. The nearest things are the `Debug Log` page (text lines, no grouping) and the `Recv:` lines in the OSC log. Sent messages are built in `OSCServer` and `WebSocketServer` and are not recorded anywhere; received messages carry their sender (`lo_message_get_source` for OSC). "Known" can be decided from data the app already has: the haptic table (`kHapticFields`) and the field paths and WebSocket keys of the active protocol definitions. This request contains 1a, so both are planned as one tab in stage 4 | 4 |
 | 14 | New request: the Virtual Devices section of the Devices pane should be collapsed by default unless it contains devices | `SidebarLayout.cpp` drew the header with `ImGuiTreeNodeFlags_DefaultOpen`, so it was always open at start, with the add form and "No virtual devices active." taking space | 2 |
 | 15 | New report: the D-Pad and hat icons no longer use the outline variant, with the highlighted version when a direction is chosen | The Kenney fonts ship, for every controller family, `<family>_dpad_none` (outline pad, nothing highlighted) and `<family>_dpad_<direction>_outline` (outline pad with that direction highlighted), next to the solid `<family>_dpad_<direction>`. The label code used the outline set only for the Wii font (since commit `f4c1539`); Xbox, PlayStation, Switch and Steam Deck/Controller D-Pad buttons and hats used the solid glyphs, and an idle hat on those families showed the generic joystick glyph. Rendering the Wii glyphs confirmed which is which | 2 |
+| 16 | New request: the Diagnostics page should have a toggle to switch to a side by side view for send and receive | `DiagnosticsPanel::Draw` shows four tabs (OSC send, OSC receive, WebSocket send, WebSocket receive) and `DrawView` draws one of them at a time, so what is sent and what is received cannot be seen together | 4 |
 
 ### 3.2 Order inside a stage
 
@@ -105,7 +106,7 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | Code complete. Pen button, Ctrl+Click hint, range tooltip and save/load confirmed by the reporter; narrow widths and UI scales still to check |
 | 2. Input display styles, icons and tooltips, Devices pane | 2a, 2b, 2c, 14 | M | Complete; input names and icons confirmed correct by the reporter |
 | 3. Haptic command reference | 3 | M | Code complete; Output pane reference seen by the reporter, its height fix and the Protocols editor line not yet seen |
-| 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Complete; Diagnostics page confirmed working by the reporter |
+| 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Complete; feedback 16 (side by side view) coded, not yet seen in the running app; Diagnostics page confirmed working by the reporter |
 | 5. Constant outputs | 11 | M | Not started |
 | 6. Editable field and category catalog | 5, 6, 7, 8 | L | Not started |
 | 7. Application icon | 4 | M | Not started |
@@ -219,6 +220,7 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 ### 4a. Remaining work to completion (13 December 2026)
 
 - On-screen check of narrow widths and UI scales (stage 1), the command reference height and the Protocols editor argument line (stage 3).
+- Feedback 16, the side by side toggle on Diagnostics (stage 4): coded and syntax checked; on-screen check outstanding.
 - Stages 5 to 9: not started.
 
 ## 5. Recommended stages
@@ -315,6 +317,17 @@ Tasks:
 - [x] Bound the store (maximum peers and paths, the oldest quiet entry is dropped) so a port scan or a noisy sender cannot grow it without limit. Show a notice when an entry was dropped.
 - [x] (covered by the classifier: an id with no target shows as inactive with the reason; this is not a confirmation that the device played the effect) (not built) Optional on haptic paths: show whether a target accepted the command (virtual id found or not). Build it only if the capture can reach `HapticDispatcher` cheaply, otherwise leave it for later.
 - [x] Settings: option to keep the capture on while the tab is closed, off by default. Option to save the current table to a text file for a bug report.
+
+Side by side view (16):
+
+A toggle on the Diagnostics page switches between the current tabbed view and a view that shows send and receive next to each other. It builds on the merged page described in 4i.
+
+- [x] Add a `Side by side` toggle below the toolbar checkboxes, off by default, so the four tabs stay the normal view. Save the choice in preferences.
+- [x] With the toggle on, show two tabs, `OSC` and `WebSocket`, each with send in the left pane and receive in the right pane, both with a heading. With it off, show the four tabs as now.
+- [x] Each pane groups by client and scrolls on its own, vertically and horizontally. Reuse `DrawView` for both, with a separate ImGui ID per pane.
+- [x] The toolbar stays shared by both panes. `Unknown only` filters the receive pane only, the State column stays hidden in the send pane, and clicking a row in either pane opens the same details modal.
+- [x] Check narrow windows and large UI scales: the table columns are wide, so the panes stack when the page is narrower than 55 times the font size (on-screen check still needed).
+- [ ] Manual check: with a client connected, send and receive on both transports, switch the toggle both ways, and restart to confirm the choice persists.
 
 Diagnostics (1b):
 
@@ -485,6 +498,7 @@ Reported after testing stages 1 and 2: most of the UI struggles in a portrait or
 10. **Wii rumble (docs).** The README says Wii rumble is not dispatched over OSC or WebSocket, but the Output pane has a Wii rumble bridge target. Decide what the reference of stage 3 says.
 
 11. **Portable mappings (12).** Which setups does the team use (operating systems, controller models, USB or Bluetooth, two identical pads)? Should "portable" match by model (vendor and product id) only, or also by controller family (any PS4 or PS5 pad)? Should export drop host and port? Does the same pad report the same button numbers on the other setups (needs a test on real hardware)?
+12. **Side by side view (16).** Assumed: send and receive of one transport sit next to each other, with `OSC` and `WebSocket` as tabs. To confirm with the reporter, as is the narrow window behaviour (the panes currently stack).
 
 ## 7. Known limitations
 

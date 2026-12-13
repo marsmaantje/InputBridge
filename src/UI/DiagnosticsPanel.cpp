@@ -24,10 +24,12 @@ namespace {
 
 constexpr const char* kPrefCapture = "NetDebugCapture";
 constexpr const char* kPrefKeep    = "NetDebugKeepCapturing";
+constexpr const char* kPrefSideBySide = "NetDebugSideBySide";
 
 bool  s_loaded       = false;
 bool  s_capture      = true;   // user switch on the page
 bool  s_keepInBackground = false;
+bool  s_sideBySide   = false;
 char  s_filter[96]   = "";
 bool  s_onlyUnknown  = false;
 bool  s_changingOnly = false;
@@ -55,6 +57,7 @@ void EnsureLoaded(PreferencesManager& prefs) {
     if (s_loaded) return;
     s_capture = prefs.GetBool(kPrefCapture, true);
     s_keepInBackground = prefs.GetBool(kPrefKeep, false);
+    s_sideBySide = prefs.GetBool(kPrefSideBySide, false);
     s_loaded = true;
 }
 
@@ -197,6 +200,9 @@ void DrawToolbar(PreferencesManager& prefs, Store& store, const std::vector<Entr
     if (ImGui::Checkbox("Keep capturing when this page is closed", &s_keepInBackground))
         prefs.SetBool(kPrefKeep, s_keepInBackground);
     ImGui::SetItemTooltip("Keep recording on other pages.");
+
+    if (ImGui::Checkbox("Side by side", &s_sideBySide)) prefs.SetBool(kPrefSideBySide, s_sideBySide);
+    ImGui::SetItemTooltip("Show send and receive together.");
 }
 
 void DrawDetail(const std::vector<Entry>& all, int oscPort, int wsPort) {
@@ -357,6 +363,29 @@ void DrawView(View view, const std::vector<Entry>& all, uint64_t now) {
     ImGui::EndChild();
 }
 
+// Send and receive of one transport at once. The panes stack when the page is too
+// narrow for two readable tables.
+void DrawSideBySide(View send, View receive, const std::vector<Entry>& all, uint64_t now) {
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const ImVec2 spacing = ImGui::GetStyle().ItemSpacing;
+    const bool stacked = avail.x < ImGui::GetFontSize() * 55.f;
+    const ImVec2 size = stacked ? ImVec2(avail.x, (avail.y - spacing.y) * 0.5f)
+                                : ImVec2((avail.x - spacing.x) * 0.5f, avail.y);
+
+    auto pane = [&](const char* id, const char* title, View view) {
+        if (ImGui::BeginChild(id, size, ImGuiChildFlags_Borders)) {
+            ImGui::TextUnformatted(title);
+            ImGui::Separator();
+            DrawView(view, all, now);
+        }
+        ImGui::EndChild();
+    };
+
+    pane("##sendpane", "Send", send);
+    if (!stacked) ImGui::SameLine();
+    pane("##receivepane", "Receive", receive);
+}
+
 } // namespace
 
 void DiagnosticsPanel::Tick(bool pageVisible, PreferencesManager& prefs) {
@@ -394,7 +423,19 @@ void DiagnosticsPanel::Draw(PreferencesManager& prefs, const std::vector<int>& h
         {"OSC send", View::OscSend}, {"OSC receive", View::OscReceive},
         {"WebSocket send", View::WsSend}, {"WebSocket receive", View::WsReceive},
     };
-    if (ImGui::BeginTabBar("##diagtabs")) {
+    if (s_sideBySide) {
+        if (ImGui::BeginTabBar("##diagsplittabs")) {
+            if (ImGui::BeginTabItem("OSC")) {
+                DrawSideBySide(View::OscSend, View::OscReceive, all, now);
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("WebSocket")) {
+                DrawSideBySide(View::WsSend, View::WsReceive, all, now);
+                ImGui::EndTabItem();
+            }
+            ImGui::EndTabBar();
+        }
+    } else if (ImGui::BeginTabBar("##diagtabs")) {
         for (const Tab& t : tabs) {
             if (ImGui::BeginTabItem(t.title)) {
                 ImGui::PushID(static_cast<int>(t.view));
