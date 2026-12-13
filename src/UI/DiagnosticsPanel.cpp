@@ -96,7 +96,9 @@ std::string AgeText(uint64_t now, uint64_t then) {
 std::string TestMessage(const Entry& e, int oscPort, int wsPort) {
     if (e.transport == Transport::Osc) {
         std::string s = "oscsend localhost " + std::to_string(oscPort) + " " + e.path + " " + e.types;
-        for (const auto& a : e.args) s += " " + a;
+        // T, F, N and I carry their value in the tag, so oscsend takes no argument for them.
+        for (std::size_t i = 0; i < e.args.size(); ++i)
+            if (i >= e.types.size() || std::strchr("TFNI", e.types[i]) == nullptr) s += " " + e.args[i];
         return s;
     }
     (void)wsPort;
@@ -296,7 +298,7 @@ void DrawView(View view, const std::vector<Entry>& all, uint64_t now) {
         if (!ImGui::BeginTable(("##tbl_" + label).c_str(), 8, flags)) continue;
         ImGui::TableSetupColumn("Path",    ImGuiTableColumnFlags_WidthFixed, 260.f);
         ImGui::TableSetupColumn("State",   ImGuiTableColumnFlags_WidthFixed | (received ? ImGuiTableColumnFlags_None : ImGuiTableColumnFlags_Disabled), 80.f);
-        ImGui::TableSetupColumn("Types",   ImGuiTableColumnFlags_WidthFixed, 90.f);
+        ImGui::TableSetupColumn("Types",   ImGuiTableColumnFlags_WidthFixed, 150.f);
         ImGui::TableSetupColumn("Value",   ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableSetupColumn("Graph",   ImGuiTableColumnFlags_WidthFixed, 110.f);
         ImGui::TableSetupColumn("Changes", ImGuiTableColumnFlags_WidthFixed, 70.f);

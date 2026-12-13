@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
-project(InputBridge VERSION 0.13.0)
+project(InputBridge VERSION 0.14.0)
+# project() accepts numbers only, so the pre-release tag is kept separately.
+set(INPUTBRIDGE_VERSION_SUFFIX "-alpha")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -378,7 +380,7 @@ endif()
 
 # Add compile definitions to InputBridge
 target_compile_definitions(InputBridge PRIVATE
-    INPUTBRIDGE_VERSION="${PROJECT_VERSION}"
+    INPUTBRIDGE_VERSION="${PROJECT_VERSION}${INPUTBRIDGE_VERSION_SUFFIX}"
 )
 
 if(WIN32)

@@ -117,7 +117,7 @@ void AboutWindow::DrawContent() {
         ImGui::Spacing();
 
         constexpr const char* testers_beta[] = {
-            "0x8081", "Decoy", "esnya", "GranpaVape", "Hayden", "LieutenantSparkles", "ShadowX", "SnubbleJr"
+            "0x8081", "Decoy", "esnya", "Floofy", "GranpaVape", "Hayden", "LieutenantSparkles", "ShadowX", "SnubbleJr"
         };
         ImGui::Indent(8.0f);
         for (const char* t : testers_beta) {
