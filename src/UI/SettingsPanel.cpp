@@ -297,12 +297,7 @@ void DrawSettingsContent(float&              user_ui_scale,
         }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
-                "Reads SpaceNavigator / SpaceMouse devices over shared, read-only HID.\n"
-                "Never writes to the device and never opens it exclusively, so 3DxWare\n"
-                "or spacenavd keep working alongside InputBridge.\n"
-                "Turn off to stop InputBridge from opening these devices at all.\n"
-                "Takes effect immediately; SDL's own generic entry for the device\n"
-                "only returns after an app restart.");
+                "Read-only SpaceMouse support; works with 3DxWare and spacenavd.\nAfter turning off, restart to restore the generic device.");
     }
 
     if (ImGui::Checkbox("Disable Gamepad / Steering Wheel UI Navigation", &disable_gamepad_nav)) {
@@ -316,9 +311,7 @@ void DrawSettingsContent(float&              user_ui_scale,
     }
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
-            "When enabled, gamepad and steering wheel axes/buttons\n"
-            "no longer move focus or activate UI controls.\n"
-            "Device data forwarding and haptics are unaffected.");
+            "Stop controllers from navigating the UI.");
 
     if (ImGui::Checkbox("Disable Keyboard UI Navigation", &disable_keyboard_nav)) {
         prefs.SetBool("DisableKeyboardNavigation", disable_keyboard_nav);
@@ -331,9 +324,7 @@ void DrawSettingsContent(float&              user_ui_scale,
     }
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
-            "When enabled, keyboard arrow keys, Tab, and Enter\n"
-            "no longer move focus or activate UI controls.\n"
-            "Text input fields are unaffected.");
+            "Stop arrows, Tab and Enter from navigating the UI.");
 
     {
         // How inputs are named: Icon, Mapping name ("Cross") or SDL name ("B0").
@@ -350,11 +341,7 @@ void DrawSettingsContent(float&              user_ui_scale,
         }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
-                "How inputs are shown on the Devices tab and in the mapping lists:\n"
-                "  Icon: the controller glyph (name where there is none)\n"
-                "  Mapping name: the name used by mappings, e.g. Cross\n"
-                "  SDL name: the raw SDL index, e.g. B0\n"
-                "Hover an input to see the other forms.");
+                "Icon: controller glyph\nMapping name: e.g. Cross\nSDL name: e.g. B0");
     }
 
     if (ImGui::Checkbox("Slider Edit Buttons", &show_slider_edit_buttons)) {
@@ -364,8 +351,7 @@ void DrawSettingsContent(float&              user_ui_scale,
     }
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
-            "Show a pen button next to sliders for typing an exact value.\n"
-            "Sliders can always be edited this way via Ctrl+Click as well.");
+            "Adds a button for typing exact values.\nCtrl+Click also works.");
     ImGui::Separator();
 
     // -- UI Scale controls --------------------------------------------------

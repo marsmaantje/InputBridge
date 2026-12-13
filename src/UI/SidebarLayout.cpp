@@ -568,10 +568,7 @@ void DrawSidebarLayout(SidebarContext& ctx)
 
                     if (ImGui::IsItemHovered())
                         ImGui::SetTooltip(
-                            "Creates a virtual joystick that appears in the device list.\n"
-                            "Use the 'Simulate Inputs' tab on the device to drive its axes\n"
-                            "and buttons so protocols and mappers can be tested without\n"
-                            "real hardware.");
+                            "Add a virtual joystick for testing without hardware.");
 
                     const auto& vDevs = vdm.GetDevices();
                     if (!vDevs.empty()) {

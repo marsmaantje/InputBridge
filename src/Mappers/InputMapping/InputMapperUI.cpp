@@ -546,13 +546,7 @@ void InputMapperUI::DrawAxisCombo(const std::string& id, InputSource& src, const
             src.outputRange = kRangeOrder[shownIdx];
             changed = true;
         }
-        ImGui::SetItemTooltip("Output range: remaps the processed -1..1 signal onto this span.\nThe first listed value "
-                               "is the output at minimum input, the second at maximum input, so \"0..-1\" "
-                               "and \"1..-1\" invert the axis.\nChoose \"Custom...\" to enter your own minimum "
-                               "and maximum output values (the minimum may be larger than the maximum).\n"
-                               "Other ways to get 0 to -1: a channel mix weight of -1 on a 0..1 source, or Inv "
-                               "with the -1..0 preset (Inv runs before the range, so raw minimum gives 0 and raw "
-                               "maximum gives -1).");
+        ImGui::SetItemTooltip("Maps the axis onto this range.\nReverse the values (e.g. 0..-1) to invert.");
 
         if (src.outputRange == InputMapping::kRangeCustom) {
             SameLineIfFits(dw * 0.5f);
@@ -566,8 +560,7 @@ void InputMapperUI::DrawAxisCombo(const std::string& id, InputSource& src, const
             if (src.customRangeMin > src.customRangeMax) {
                 ImGui::SameLine();
                 ImGui::TextColored(ImVec4(1.f, 0.75f, 0.2f, 1.f), "inverted");
-                ImGui::SetItemTooltip("Min is larger than Max, so the output runs backwards: "
-                                       "minimum input gives the larger value.");
+                ImGui::SetItemTooltip("Min > Max: output is inverted.");
             }
         }
     }
@@ -1277,8 +1270,7 @@ void InputMapperUI::DrawAnalogToDigitalSection(MappingProfile& profile, const Pr
                 // pen button's (much smaller) rect if this went through the
                 // wrapper. Ctrl+Click still works here for manual entry.
                 if (ImGui::SliderFloat("##a2dthr", &am.threshold, -1.f, 1.f, "Thr: %.2f")) rc = true;
-                ImGui::SetItemTooltip("Threshold: axis must cross this value to activate.\nGreen bar = current "
-                                       "live input level.");
+                ImGui::SetItemTooltip("Activates past this value.\nGreen bar = live input.");
 
                 ImVec2 rMin = ImGui::GetItemRectMin();
                 ImVec2 rMax = ImGui::GetItemRectMax();

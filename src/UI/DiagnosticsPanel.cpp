@@ -154,12 +154,12 @@ std::string BuildReport(const std::vector<Entry>& all, uint64_t now) {
 
 void DrawToolbar(PreferencesManager& prefs, Store& store, const std::vector<Entry>& all, uint64_t now) {
     if (ImGui::Checkbox("Capture", &s_capture)) prefs.SetBool(kPrefCapture, s_capture);
-    ImGui::SetItemTooltip("Record OSC and WebSocket messages. Off means nothing is stored and sending costs nothing extra.");
+    ImGui::SetItemTooltip("Record OSC and WebSocket messages.");
 
     ImGui::SameLine();
     bool paused = store.IsPaused();
     if (ImGui::Checkbox("Pause", &paused)) store.SetPaused(paused);
-    ImGui::SetItemTooltip("Freeze the rows on screen. New messages are ignored while paused.");
+    ImGui::SetItemTooltip("Freeze the table.");
 
     ImGui::SameLine();
     if (ImGui::Button("Clear")) { store.Clear(); s_selectedKey.clear(); }
@@ -182,10 +182,10 @@ void DrawToolbar(PreferencesManager& prefs, Store& store, const std::vector<Entr
 
     ImGui::SameLine();
     ImGui::Checkbox("Unknown only", &s_onlyUnknown);
-    ImGui::SetItemTooltip("On the receive tabs, show only paths and keys that nothing in the app handles.");
+    ImGui::SetItemTooltip("Received only: show unhandled messages.");
     ImGui::SameLine();
     ImGui::Checkbox("Changing only", &s_changingOnly);
-    ImGui::SetItemTooltip("Hide rows whose value has not changed in the last 2 seconds.");
+    ImGui::SetItemTooltip("Show rows changed in the last 2 s.");
 
     ImGui::SameLine();
     ImGui::SetNextItemWidth(150.f);
@@ -194,7 +194,7 @@ void DrawToolbar(PreferencesManager& prefs, Store& store, const std::vector<Entr
 
     if (ImGui::Checkbox("Keep capturing when this page is closed", &s_keepInBackground))
         prefs.SetBool(kPrefKeep, s_keepInBackground);
-    ImGui::SetItemTooltip("Off by default. When on, the capture keeps running on the other pages.");
+    ImGui::SetItemTooltip("Keep recording on other pages.");
 }
 
 void DrawDetail(const std::vector<Entry>& all, int oscPort, int wsPort) {

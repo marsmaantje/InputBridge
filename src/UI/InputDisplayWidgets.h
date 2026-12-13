@@ -22,8 +22,7 @@ inline void DrawStyleSwitch(const char* id = "##inputDisplayStyle") {
         }
         ImGui::EndCombo();
     }
-    ImGui::SetItemTooltip("How inputs are shown: icon, mapping name or SDL name.\n"
-                          "Hover an input to see the other forms.");
+    ImGui::SetItemTooltip("Input label style.\nHover an input to see the others.");
 }
 
 // True when the glyph should be drawn: Icon style and the family has one.

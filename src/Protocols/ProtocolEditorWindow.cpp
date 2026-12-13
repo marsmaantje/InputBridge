@@ -950,8 +950,7 @@ void ProtocolEditorWindow::DrawEditor() {
         ImGui::SameLine();
         ImGui::TextDisabled("(?)");
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Changing direction clears this protocol's field selection,\n"
-                               "since Send and Receive fields come from separate catalogs.");
+            ImGui::SetTooltip("Changing direction clears the selected fields.");
         }
     }
 
@@ -1284,14 +1283,11 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                     if (ImGui::IsItemHovered()) {
                         if (usedElsewhere) {
                             ImGui::SetTooltip(
-                                "'%s' is still used by other protocols.\n"
-                                "It will be hidden from this protocol only.\n"
-                                "To delete it entirely, remove it from all other protocols first.",
+                                "Hides '%s' from this protocol only.\nOther protocols still use it.",
                                 fd.label.c_str());
                         } else {
                             ImGui::SetTooltip(
-                                "Delete custom field '%s' and remove it from the catalog.\n"
-                                "This cannot be undone once saved.",
+                                "Delete '%s' from the catalog.\nPermanent once saved.",
                                 fd.label.c_str());
                         }
                     }
