@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <gtest/gtest.h>
 #include "Network/HapticFieldTable.h"
 #include "Network/OSCSubchannel.h"
@@ -93,5 +94,8 @@ TEST(HapticFieldTable, GeneratedMarkdownMatchesCommittedCopy) {
     ASSERT_TRUE(in.good()) << path << " missing; run with IB_UPDATE_DOCS=1 to create it";
     std::stringstream ss;
     ss << in.rdbuf();
-    EXPECT_EQ(ss.str(), generated) << "docs/Haptic_Reference.md is out of date; run this test with IB_UPDATE_DOCS=1";
+    // A Windows checkout may have CRLF line endings; only the text matters.
+    std::string committed = ss.str();
+    committed.erase(std::remove(committed.begin(), committed.end(), '\r'), committed.end());
+    EXPECT_EQ(committed, generated) << "docs/Haptic_Reference.md is out of date; run this test with IB_UPDATE_DOCS=1";
 }
