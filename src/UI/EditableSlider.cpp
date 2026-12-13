@@ -96,8 +96,10 @@ bool SliderInt(const char* label, int* v, int v_min, int v_max, const char* form
 
     // Checked immediately after the slider/input widget (before the pen
     // button below), so this refers to that widget and not the pen button.
-    if (tooltip && ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", tooltip);
+    if (ImGui::IsItemHovered()) {
+        if (tooltip) ImGui::SetTooltip("%s\n\nCtrl+Click to type a value.", tooltip);
+        else         ImGui::SetTooltip("Ctrl+Click to type a value.");
+    }
 
     DrawPenButton(id, editing);
     return changed;
@@ -124,8 +126,10 @@ bool SliderFloat(const char* label, float* v, float v_min, float v_max, const ch
         changed = ImGui::SliderFloat(label, v, v_min, v_max, format);
     }
 
-    if (tooltip && ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", tooltip);
+    if (ImGui::IsItemHovered()) {
+        if (tooltip) ImGui::SetTooltip("%s\n\nCtrl+Click to type a value.", tooltip);
+        else         ImGui::SetTooltip("Ctrl+Click to type a value.");
+    }
 
     DrawPenButton(id, editing);
     return changed;

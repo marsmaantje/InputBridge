@@ -102,8 +102,8 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 
 | Stage | Feedback | Size | Status |
 | --- | --- | --- | --- |
-| 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | In progress: code written, new unit tests pass, not yet seen in the running app |
-| 2. Input display styles, icons and tooltips, Devices pane | 2a, 2b, 2c, 14 | M | Code complete (4c); builds and tests pass; none of the UI seen in the running app |
+| 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | Tested by the reporter: Ctrl+Click hint, range tooltip and save/load work. Code complete except the layout audit of the remaining tables, which reading found nothing to change in (they use full-width combos with no trailing item); needs a look at narrow widths and scales in the running app |
+| 2. Input display styles, icons and tooltips, Devices pane | 2a, 2b, 2c, 14 | M | Code complete (4c); Virtual Devices header confirmed collapsed by default; SDL identifiers stay as shown (question 2 closed); the rest of the UI not yet seen with real controllers |
 | 3. Haptic command reference | 3 | M | Code written (4g); table, docs and generated reference tested; Output pane section only syntax checked, not seen in the running app |
 | 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Not started |
 | 5. Constant outputs | 11 | M | Not started |
@@ -202,16 +202,16 @@ Typing a weight (10):
 - [ ] Check the result at narrow window widths, at the smallest and largest UI scale, and with the sidebar open and collapsed.
 - [x] Widen the weight column (done: 150 px; resizable not done) with a sensible minimum (`WidthFixed 120` is the cause of the clip).
 - [x] Let a typed weight go beyond the slider range (the slider keeps -2 to 2 for dragging; typing accepts a wider range, for example -10 to 10, with a warning colour past 2). Today a typed value is clamped to the slider range.
-- [ ] Show the Ctrl+Click hint in the slider tooltip.
+- [x] Show the Ctrl+Click hint in the slider tooltip (added in `EditableSlider.cpp`, so every slider gets it).
 
 Inverted output range (9):
 
 - [x] Remove the min <= max swap in the custom range block of `DrawAxisCombo`. `ApplyOutputRange` already computes `min + (r + 1) / 2 * (max - min)`, which inverts correctly when min > max.
 - [x] Show an "inverted" marker next to the Min and Max fields when min > max, so a mistyped drag is visible instead of blocked.
 - [x] Add presets `0..-1` and `1..-1` to the Range combo (append, never reorder: `outputRange` is stored as an index in profiles).
-- [ ] Document the current workarounds in the tooltip: a weight of -1 on a `0..1` source, or Inv with the `-1..0` preset (invert runs before the range in `ProcessAxis`, so raw min gives 0 and raw max gives -1).
+- [x] Document the current workarounds in the tooltip: a weight of -1 on a `0..1` source, or Inv with the `-1..0` preset (invert runs before the range in `ProcessAxis`, so raw min gives 0 and raw max gives -1).
 - [x] **(test)** `ApplyOutputRange` with min > max, with each preset, and the Inv plus preset combination. If the function is not reachable from the tests (it is in an anonymous namespace), move it to `InputSignalProcessing.h`.
-- [ ] **(test)** A profile with min > max saves and loads unchanged (`range_min`, `range_max`).
+- [x] **(test)** A profile with min > max saves and loads unchanged (`test_input_source_json.cpp`, 4 cases; the converters moved to `InputSourceJson.h`, tested at the JSON level, not through the file store) (`range_min`, `range_max`).
 
 ### Stage 2: input names, icons and tooltips (M)
 
@@ -418,6 +418,15 @@ Tasks:
 - [ ] In-app checklist (section 8) run once per platform.
 - [ ] README feature list and the wiki pages for Protocols, Input mapping and Haptics updated; changelog entry per stage.
 - [ ] Reply to each item of the feedback with the version it landed in.
+
+### Later: portrait and narrow layouts
+
+Reported after testing stages 1 and 2: most of the UI struggles in a portrait or very narrow window. Not part of stages 1 to 9. To plan separately:
+
+- [ ] Collect which panes break first (Input pane tables, Devices grid, Output targets table, the new Command reference table) at portrait sizes and at the smallest and largest UI scale.
+- [ ] Decide a minimum supported width, and whether wide tables scroll horizontally or collapse into stacked rows.
+- [ ] One shared layout helper for cell width and trailing buttons (the stage 1 audit idea), applied to every table.
+- [ ] Sidebar behaviour at narrow widths (auto collapse).
 
 ### Suggested order
 

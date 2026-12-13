@@ -1,4 +1,5 @@
 #include "MappingProfileStore.h"
+#include "InputSourceJson.h"
 
 #include "App/Log.h"
 #include "Devices/DeviceManager.h"
@@ -53,33 +54,6 @@ namespace {
 // top-level "mappings" map, an analog→digital mapping's "source", and a
 // channel-mix source) use the exact same key names, so one pair of
 // converters covers everything.
-
-InputSource ParseInputSource(const json& val) {
-    InputSource src;
-    src.deviceGuid = val.value("device_guid", std::string());
-    src.axisIndex = val.value("axis", -1);
-    src.invert = val.value("invert", false);
-    src.deadzone = val.value("deadzone", 0.05f);
-    src.outputRange = val.value("range", 0);
-    src.customRangeMin = val.value("range_min", -1.f);
-    src.customRangeMax = val.value("range_max", 1.f);
-    src.sensorChannel = static_cast<InputSource::SensorChannel>(
-        val.value("sensor_channel", static_cast<int>(InputSource::SensorChannel::None)));
-    return src;
-}
-
-json SerializeInputSource(const InputSource& src) {
-    return {
-        {"device_guid",    src.deviceGuid},
-        {"axis",           src.axisIndex},
-        {"invert",         src.invert},
-        {"deadzone",       src.deadzone},
-        {"range",          src.outputRange},
-        {"range_min",      src.customRangeMin},
-        {"range_max",      src.customRangeMax},
-        {"sensor_channel", static_cast<int>(src.sensorChannel)},
-    };
-}
 
 // -- JSON ⇄ MappingProfile, one collection at a time ------------------------
 

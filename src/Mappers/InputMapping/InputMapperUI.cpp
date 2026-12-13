@@ -549,7 +549,10 @@ void InputMapperUI::DrawAxisCombo(const std::string& id, InputSource& src, const
         ImGui::SetItemTooltip("Output range: remaps the processed -1..1 signal onto this span.\nThe first listed value "
                                "is the output at minimum input, the second at maximum input, so \"0..-1\" "
                                "and \"1..-1\" invert the axis.\nChoose \"Custom...\" to enter your own minimum "
-                               "and maximum output values (the minimum may be larger than the maximum).");
+                               "and maximum output values (the minimum may be larger than the maximum).\n"
+                               "Other ways to get 0 to -1: a channel mix weight of -1 on a 0..1 source, or Inv "
+                               "with the -1..0 preset (Inv runs before the range, so raw minimum gives 0 and raw "
+                               "maximum gives -1).");
 
         if (src.outputRange == InputMapping::kRangeCustom) {
             SameLineIfFits(dw * 0.5f);

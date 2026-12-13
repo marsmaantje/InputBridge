@@ -243,3 +243,11 @@ target_include_directories(test_haptic_field_table PRIVATE ${IB_SRC})
 target_compile_definitions(test_haptic_field_table PRIVATE IB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(test_haptic_field_table PRIVATE GTest::gtest_main)
 gtest_discover_tests(test_haptic_field_table)
+
+# test_input_source_json ───────────────────────────────────────────────────────
+# InputSource <-> JSON (Mappers/InputMapping/InputSourceJson.h), including an
+# inverted custom output range (min > max).
+add_executable(test_input_source_json test_input_source_json.cpp)
+target_include_directories(test_input_source_json PRIVATE ${IB_SRC} ${IB_JSON})
+target_link_libraries(test_input_source_json PRIVATE GTest::gtest_main SDL3::SDL3)
+gtest_discover_tests(test_input_source_json)
