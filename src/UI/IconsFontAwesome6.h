@@ -37,6 +37,7 @@
 #define ICON_FA_SLIDERS       "\xEF\x87\x9E"   // Input Mapper / Analog axis
 #define ICON_FA_WAVE_SQUARE   "\xEF\xA0\xBE"   // Digital button (square wave)
 #define ICON_FA_BOLT          "\xEF\x83\xA7"   // Output Mapper
+#define ICON_FA_MAGNIFYING_GLASS "\xEF\x80\x82" // Diagnostics
 #define ICON_FA_WIFI          "\xEF\x87\xAB"   // Network
 #define ICON_FA_FILE_CODE     "\xEF\x87\x89"   // Protocol Editor
 #define ICON_FA_GEAR          "\xEF\x80\x93"   // UI Settings

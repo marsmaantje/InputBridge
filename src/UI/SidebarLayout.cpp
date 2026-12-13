@@ -366,7 +366,7 @@ void DrawSidebarLayout(SidebarContext& ctx)
     NavItem(ICON_FA_GEAR,        "Settings",  5);
     NavItem(ICON_FA_INFO_CIRCLE, "About",     6);
     NavItem(ICON_FA_BUG,         "Debug Log", 7);
-    NavItem(ICON_FA_WIFI, "Diagnostics", 8);
+    NavItem(ICON_FA_MAGNIFYING_GLASS, "Diagnostics", 8);
 
     ImGui::EndChild(); // ##NavScroll
 

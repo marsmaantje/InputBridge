@@ -201,10 +201,20 @@ void DrawDetail(const std::vector<Entry>& all, int oscPort, int wsPort) {
     if (s_selectedKey.empty()) return;
     const Entry* sel = nullptr;
     for (const Entry& e : all) if (EntryKey(e) == s_selectedKey) { sel = &e; break; }
-    if (!sel) return;
+    if (!sel) { s_selectedKey.clear(); return; }
 
-    ImGui::Separator();
-    ImGui::Text("Details: %s", sel->path.c_str());
+    // A modal over the table. The fixed ID keeps it open while the values update.
+    constexpr const char* kPopup = "Message details###netdetail";
+    if (!ImGui::IsPopupOpen(kPopup)) ImGui::OpenPopup(kPopup);
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(520.f, 420.f), ImGuiCond_Appearing);
+    bool open = true; // false once the title bar close button is used
+    if (!ImGui::BeginPopupModal(kPopup, &open)) {
+        if (!open) s_selectedKey.clear();
+        return;
+    }
+
+    ImGui::TextWrapped("%s", sel->path.c_str());
     ImGui::TextDisabled("%s", PeerGroupLabel(*sel).c_str());
     ImGui::Text("Types: %s", DataTypeLabel(*sel).c_str());
     ImGui::Text("Messages: %llu, changes: %llu", static_cast<unsigned long long>(sel->messageCount),
@@ -228,6 +238,13 @@ void DrawDetail(const std::vector<Entry>& all, int oscPort, int wsPort) {
     if (ImGui::Button("Copy test message"))
         SDL_SetClipboardText(TestMessage(*sel, oscPort, wsPort).c_str());
     ImGui::SetItemTooltip("%s", TestMessage(*sel, oscPort, wsPort).c_str());
+
+    ImGui::SameLine();
+    if (ImGui::Button("Close") || ImGui::IsKeyPressed(ImGuiKey_Escape, false) || !open) {
+        s_selectedKey.clear();
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
 }
 
 const char* EmptyText(View v) {
@@ -258,8 +275,7 @@ void DrawView(View view, const std::vector<Entry>& all, uint64_t now) {
         groups[PeerGroupLabel(e)].push_back(r);
     }
 
-    const float detailH = s_selectedKey.empty() ? 0.f : ImGui::GetTextLineHeightWithSpacing() * 14.f;
-    ImGui::BeginChild("##netgroups", ImVec2(0, -detailH), false);
+    ImGui::BeginChild("##netgroups", ImVec2(0, 0), false);
     if (groups.empty()) ImGui::TextDisabled("%s", EmptyText(view));
 
     for (auto& [label, rows] : groups) {
