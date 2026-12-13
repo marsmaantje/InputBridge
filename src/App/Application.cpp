@@ -147,8 +147,8 @@ void Application::SetupImGui()
     ImGui::CreateContext();
 
     ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    // Keyboard and gamepad UI navigation start OFF; SidebarLayout applies the saved
+    // preference (default: disabled) on the first frame and Settings can enable them.
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
     // imgui.ini stores UI layout state - it is written at runtime so it must

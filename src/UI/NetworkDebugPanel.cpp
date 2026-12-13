@@ -32,7 +32,7 @@ char  s_filter[96]   = "";
 int   s_dirFilter    = 0;      // 0 all, 1 in, 2 out
 bool  s_onlyUnknown  = false;
 bool  s_changingOnly = false;
-int   s_sort         = 1;      // 0 name, 1 last change
+int   s_sort         = 0;      // 0 first seen (rows never move), 1 name, 2 last change
 std::string s_selectedKey;
 std::string s_status;
 
@@ -180,8 +180,8 @@ void DrawToolbar(PreferencesManager& prefs, Store& store, const std::vector<Entr
     ImGui::SetItemTooltip("Hide rows whose value has not changed in the last 2 seconds.");
 
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(130.f);
-    const char* sorts[] = {"Sort: name", "Sort: last change"};
+    ImGui::SetNextItemWidth(150.f);
+    const char* sorts[] = {"Sort: first seen", "Sort: name", "Sort: last change"};
     ImGui::Combo("##netsort", &s_sort, sorts, IM_ARRAYSIZE(sorts));
 
     if (ImGui::Checkbox("Keep capturing when this page is closed", &s_keepInBackground))
@@ -273,8 +273,12 @@ void NetworkDebugPanel::Draw(PreferencesManager& prefs, const std::vector<int>& 
 
     for (auto& [label, rows] : groups) {
         std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
-            if (s_sort == 0) return a.e->path < b.e->path;
-            return a.e->lastChangeMs > b.e->lastChangeMs;
+            // "First seen" (the default) never changes for a row, so rows stay where they are
+            // while their values update. Ties fall back to the path so the order is total.
+            if (s_sort == 1) return a.e->path < b.e->path;
+            if (s_sort == 2 && a.e->lastChangeMs != b.e->lastChangeMs) return a.e->lastChangeMs > b.e->lastChangeMs;
+            if (a.e->firstSeenMs != b.e->firstSeenMs) return a.e->firstSeenMs < b.e->firstSeenMs;
+            return a.e->path < b.e->path;
         });
 
         const std::string header = label + "  (" + std::to_string(rows.size()) + ")###grp_" + label;
@@ -282,11 +286,12 @@ void NetworkDebugPanel::Draw(PreferencesManager& prefs, const std::vector<int>& 
 
         constexpr ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                                           ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollX;
-        if (!ImGui::BeginTable(("##tbl_" + label).c_str(), 7, flags)) continue;
+        if (!ImGui::BeginTable(("##tbl_" + label).c_str(), 8, flags)) continue;
         ImGui::TableSetupColumn("Path",    ImGuiTableColumnFlags_WidthFixed, 260.f);
         ImGui::TableSetupColumn("State",   ImGuiTableColumnFlags_WidthFixed, 80.f);
         ImGui::TableSetupColumn("Types",   ImGuiTableColumnFlags_WidthFixed, 90.f);
         ImGui::TableSetupColumn("Value",   ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Graph",   ImGuiTableColumnFlags_WidthFixed, 110.f);
         ImGui::TableSetupColumn("Changes", ImGuiTableColumnFlags_WidthFixed, 70.f);
         ImGui::TableSetupColumn("Rate",    ImGuiTableColumnFlags_WidthFixed, 70.f);
         ImGui::TableSetupColumn("Last",    ImGuiTableColumnFlags_WidthFixed, 70.f);
@@ -322,18 +327,18 @@ void NetworkDebugPanel::Draw(PreferencesManager& prefs, const std::vector<int>& 
 
             ImGui::TableSetColumnIndex(3);
             ImGui::TextUnformatted(ValueText(e).c_str());
-            if (e.history.size() >= 2) {
-                ImGui::SameLine();
-                ImGui::PlotLines("##h", e.history.data(), static_cast<int>(e.history.size()), 0, nullptr,
-                                 FLT_MAX, FLT_MAX, ImVec2(60.f, ImGui::GetTextLineHeight()));
-            }
 
             ImGui::TableSetColumnIndex(4);
-            ImGui::Text("%llu", static_cast<unsigned long long>(e.changeCount));
+            if (e.history.size() >= 2)
+                ImGui::PlotLines("##h", e.history.data(), static_cast<int>(e.history.size()), 0, nullptr,
+                                 FLT_MAX, FLT_MAX, ImVec2(-FLT_MIN, ImGui::GetTextLineHeight()));
+
             ImGui::TableSetColumnIndex(5);
+            ImGui::Text("%llu", static_cast<unsigned long long>(e.changeCount));
+            ImGui::TableSetColumnIndex(6);
             if ((now - e.lastSeenMs) > 2000) ImGui::TextUnformatted("0/s");
             else                              ImGui::Text("%.0f/s", static_cast<double>(e.ratePerSec));
-            ImGui::TableSetColumnIndex(6);
+            ImGui::TableSetColumnIndex(7);
             ImGui::TextUnformatted(AgeText(now, e.lastSeenMs).c_str());
 
             ImGui::PopID();

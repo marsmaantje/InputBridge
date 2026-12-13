@@ -42,9 +42,11 @@ static float g_SidebarW        = 0.0f; // 0 = initialise from SIDEBAR_W_FULL on 
 // the Settings panel (hosts the checkbox), so it lives at file scope.
 static bool  s_EnableBatteryLED  = true;
 static bool  s_BatteryLEDLoaded  = false;
-static bool  s_DisableGamepadNav = false;
+// UI navigation with gamepads, wheels and the keyboard is OFF by default (a wheel
+// or pad that is being mapped must not also move the UI focus). Turn it on in Settings.
+static bool  s_DisableGamepadNav = true;
 static bool  s_GamepadNavLoaded  = false;
-static bool  s_DisableKeyboardNav = false;
+static bool  s_DisableKeyboardNav = true;
 static bool  s_KeyboardNavLoaded  = false;
 static bool  s_BatteryIntervalLoaded = false;
 
@@ -465,7 +467,7 @@ void DrawSidebarLayout(SidebarContext& ctx)
 
             // Load gamepad navigation preference once on first entry and apply it.
             if (!s_GamepadNavLoaded) {
-                s_DisableGamepadNav = ctx.prefs.GetBool("DisableGamepadNavigation", false);
+                s_DisableGamepadNav = ctx.prefs.GetBool("DisableGamepadNavigation", true);
                 s_GamepadNavLoaded  = true;
                 ImGuiIO& io = ImGui::GetIO();
                 if (s_DisableGamepadNav)
@@ -476,7 +478,7 @@ void DrawSidebarLayout(SidebarContext& ctx)
 
             // Load keyboard navigation preference once on first entry and apply it.
             if (!s_KeyboardNavLoaded) {
-                s_DisableKeyboardNav = ctx.prefs.GetBool("DisableKeyboardNavigation", false);
+                s_DisableKeyboardNav = ctx.prefs.GetBool("DisableKeyboardNavigation", true);
                 s_KeyboardNavLoaded  = true;
                 ImGuiIO& io = ImGui::GetIO();
                 if (s_DisableKeyboardNav)
