@@ -11,6 +11,8 @@
 #include "Protocols/ProtocolEditorWindow.h"
 #include "UI/AboutWindow.h"
 #include "UI/DebugLogPanel.h"
+#include "UI/DiagnosticsPanel.h"
+#include "UI/NetworkDebugPanel.h"
 #include "UI/DevicePanel.h"
 #include "UI/IconsFontAwesome6.h"
 #include "UI/InputDisplayWidgets.h"
@@ -30,6 +32,8 @@
 // -- Persistent sidebar state -------------------------------------------------
 // Section IDs: 0=Devices  1=Input  2=Output  3=Network
 //              4=Protocols  5=Settings  6=About  7=DebugLog
+//              8=Network Debug  9=Diagnostics
+// The active section is not persisted, so new ids are appended without a migration.
 static int   g_ActiveSection   = 0;
 static bool  g_SidebarExpanded = true;
 static float g_SidebarW        = 0.0f; // 0 = initialise from SIDEBAR_W_FULL on first frame
@@ -361,6 +365,8 @@ void DrawSidebarLayout(SidebarContext& ctx)
     NavItem(ICON_FA_GEAR,        "Settings",  5);
     NavItem(ICON_FA_INFO_CIRCLE, "About",     6);
     NavItem(ICON_FA_BUG,         "Debug Log", 7);
+    NavItem(ICON_FA_WIFI,        "Network Debug", 8);
+    NavItem(ICON_FA_SLIDERS,     "Diagnostics", 9);
 
     ImGui::EndChild(); // ##NavScroll
 
@@ -445,6 +451,8 @@ void DrawSidebarLayout(SidebarContext& ctx)
     ImGui::BeginChild("##SectionScroll", { 0.0f, 0.0f },
                       ImGuiChildFlags_None,
                       ImGuiWindowFlags_None);
+
+    NetworkDebugPanel::Tick(g_ActiveSection == 8, ctx.prefs);
 
     switch (g_ActiveSection) {
 
@@ -663,6 +671,18 @@ void DrawSidebarLayout(SidebarContext& ctx)
 
         case 7: // -- Debug Log --------------------------------------------
             DrawDebugLogContent();
+            break;
+
+        case 8: { // -- Network Debug ----------------------------------------
+            std::vector<int> ids;
+            if (auto* targets = ctx.inputMapper.GetCurrentHapticTargets())
+                for (const auto& t : *targets) ids.push_back(t.virtual_id);
+            NetworkDebugPanel::Draw(ctx.prefs, ids);
+            break;
+        }
+
+        case 9: // -- Diagnostics ------------------------------------------
+            DiagnosticsPanel::Draw(ctx.inputMapper);
             break;
     }
 

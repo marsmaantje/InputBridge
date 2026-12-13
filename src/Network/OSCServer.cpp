@@ -2,6 +2,7 @@
 #include "Network/OSCServer.h"
 #include "Network/OSCSubchannel.h"
 #include "Network/HapticFieldTable.h"
+#include "Network/NetworkMessageStore.h"
 #include "Network/HapticDispatcher.h"
 #include "Mappers/OutputMapper.h"
 #include "Mappers/InputMapper.h"
@@ -62,6 +63,62 @@ namespace {
 
 static std::atomic<bool> s_isDestroyed{false};
 
+// -- Network Debug capture ----------------------------------------------------
+// One call per received or sent message. While the Network Debug capture is off
+// (the default) this is a single atomic load and nothing else.
+namespace {
+void CaptureOsc(NetDebug::Direction dir, const std::string& peer, const char* path, const char* types,
+                lo_arg** argv, int argc) {
+    NetDebug::Store& store = NetDebug::Store::Instance();
+    if (!store.IsEnabled() || !path) return;
+
+    NetDebug::Record r;
+    r.transport = NetDebug::Transport::Osc;
+    r.direction = dir;
+    r.peer = peer;
+    r.path = path;
+    r.types = types ? types : "";
+    const int n = types ? static_cast<int>(std::strlen(types)) : 0;
+    for (int i = 0; i < n && i < argc && i < 64; ++i) {
+        char buf[64];
+        switch (types[i]) {
+            case 'i': std::snprintf(buf, sizeof(buf), "%d", argv[i]->i); break;
+            case 'f': std::snprintf(buf, sizeof(buf), "%.4g", static_cast<double>(argv[i]->f)); break;
+            case 'h': std::snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(argv[i]->h)); break;
+            case 'd': std::snprintf(buf, sizeof(buf), "%.6g", argv[i]->d); break;
+            case 's': case 'S': r.args.emplace_back(&argv[i]->s); continue;
+            case 'T': std::snprintf(buf, sizeof(buf), "true"); break;
+            case 'F': std::snprintf(buf, sizeof(buf), "false"); break;
+            case 'N': std::snprintf(buf, sizeof(buf), "nil"); break;
+            default:  std::snprintf(buf, sizeof(buf), "(%c)", types[i]); break;
+        }
+        r.args.emplace_back(buf);
+        if (i == 0 && (types[i] == 'i')) { r.hasFirstInt = true; r.firstInt = argv[i]->i; }
+        if (!r.hasNumber && (types[i] == 'i' || types[i] == 'f' || types[i] == 'T' || types[i] == 'F')) {
+            r.hasNumber = true;
+            r.number = (types[i] == 'i') ? static_cast<float>(argv[i]->i)
+                     : (types[i] == 'f') ? argv[i]->f
+                     : (types[i] == 'T') ? 1.f : 0.f;
+        }
+    }
+    store.Push(r, NetDebug::NowMs());
+}
+
+std::string SenderOf(lo_message msg) {
+    lo_address src = lo_message_get_source(msg);
+    if (!src) return "unknown";
+    const char* host = lo_address_get_hostname(src);
+    const char* port = lo_address_get_port(src);
+    return std::string(host ? host : "?") + ":" + (port ? port : "?");
+}
+
+// Receive side: the sender is looked up only when capture is on.
+void CaptureOscIn(lo_message msg, const char* path, const char* types, lo_arg** argv, int argc) {
+    if (!NetDebug::Store::Instance().IsEnabled()) return;
+    CaptureOsc(NetDebug::Direction::In, SenderOf(msg), path, types, argv, argc);
+}
+} // namespace
+
 OSCServer& OSCServer::GetInstance() {
     static OSCServer instance;
     return instance;
@@ -103,6 +160,8 @@ int OSCServer::dynamic_field_handler(const char* path, const char* types, lo_arg
         auto* ctx = static_cast<FieldHandlerCtx*>(user_data);
         if (!ctx || !ctx->server) return 0;
         OSCServer* server = ctx->server;
+
+        CaptureOscIn(msg, path, types, argv, argc);
 
         OutputMapper* mapper = nullptr;
         {
@@ -284,6 +343,8 @@ int OSCServer::haptic_subchannel_handler(const char *path, const char *types, lo
         // IProtocol dispatch permanently unreachable for every message that
         // wasn't itself a subchannel path.
         if (!sub.valid) return 1;
+
+        CaptureOscIn(msg, path, types, argv, argc);
 
         // The slot is carried as argv[1] (int), identical to the old fixed paths.
         // The slot in the OSC path (/haptic/<effect>/<N>) is used purely to give
@@ -571,6 +632,10 @@ void OSCServer::Send(const std::string& path, const char* types, ...) {
         std::string types_str = std::string(types) + "$$";
         lo_message_add_varargs(msg, types_str.c_str(), ap);
     }
+    if (NetDebug::Store::Instance().IsEnabled()) {
+        CaptureOsc(NetDebug::Direction::Out, std::string(m_send_host) + ":" + std::to_string(m_send_port),
+                   path.c_str(), lo_message_get_types(msg), lo_message_get_argv(msg), lo_message_get_argc(msg));
+    }
     int result = lo_send_message(m_send_address, path.c_str(), msg);
     m_isConnected = (result != -1);
     lo_message_free(msg);
@@ -626,6 +691,8 @@ int OSCServer::generic_handler(const char* path, const char* types, lo_arg** arg
     if (s_isDestroyed) return 0;
     auto* server = static_cast<OSCServer*>(user_data);
     if (!server) return 0;
+
+    CaptureOscIn(msg, path, types, argv, argc);
 
     OutputMapper* mapper = nullptr;
     try {

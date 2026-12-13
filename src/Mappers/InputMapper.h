@@ -58,6 +58,10 @@ class InputMapper {
 
     bool Update(bool dynamic_rate);
     std::string GetOutputPreview();
+    /// Protocol view the preview is for: 0 = OSC, 1 = WebSocket.
+    int GetSelectedProtocolView() const { return m_Store.SelectedProtocolView(); }
+    /// Name of the output definition the preview uses, or "" when none is selected.
+    std::string GetActiveOutputDefinitionName() const;
 
     void LoadConfig(PreferencesManager& prefs) { m_Store.LoadConfig(prefs); }
     void SaveConfig(PreferencesManager& prefs) const { m_Store.SaveConfig(prefs); }

@@ -251,3 +251,15 @@ add_executable(test_input_source_json test_input_source_json.cpp)
 target_include_directories(test_input_source_json PRIVATE ${IB_SRC} ${IB_JSON})
 target_link_libraries(test_input_source_json PRIVATE GTest::gtest_main SDL3::SDL3)
 gtest_discover_tests(test_input_source_json)
+
+# test_network_debug ───────────────────────────────────────────────────────────
+# Network Debug store, WebSocket payload splitter and path classifier. No liblo.
+add_executable(test_network_debug
+    test_network_debug.cpp
+    ${IB_SRC}/Network/NetworkMessageStore.cpp
+    ${IB_SRC}/Network/PathClassifier.cpp
+    ${IB_SRC}/Network/OSCSubchannel.cpp
+)
+target_include_directories(test_network_debug PRIVATE ${IB_SRC} ${IB_JSON})
+target_link_libraries(test_network_debug PRIVATE GTest::gtest_main Threads::Threads)
+gtest_discover_tests(test_network_debug)

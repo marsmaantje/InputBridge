@@ -774,10 +774,14 @@ void InputMapperUI::DrawMappingContent() {
     }
 
     ImGui::Separator();
-    ImGui::Text("Output Preview:");
-    ImGui::TextWrapped(
-        "%s", m_Updater.GetOutputPreview(profile, outDef, m_Store.SelectedProtocolView(), m_DeviceManager, kGenericOutputs)
-                  .c_str());
+    // The full preview lives on the Diagnostics page; this collapsed copy stays
+    // here so a mapping can be checked without leaving the page. It is only
+    // computed while open.
+    if (ImGui::CollapsingHeader("Output preview (also on the Diagnostics page)")) {
+        ImGui::TextWrapped(
+            "%s", m_Updater.GetOutputPreview(profile, outDef, m_Store.SelectedProtocolView(), m_DeviceManager, kGenericOutputs)
+                      .c_str());
+    }
 }
 
 void InputMapperUI::DrawAnalogOutputSection(MappingProfile& profile, const ProtocolDefinition* outDef,

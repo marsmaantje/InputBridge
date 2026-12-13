@@ -1,6 +1,6 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.13.0 · revision 14 (stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
+Design document · app version 0.13.0 · revision 15 (stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
@@ -105,7 +105,7 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | Tested by the reporter: Ctrl+Click hint, range tooltip and save/load work. Code complete except the layout audit of the remaining tables, which reading found nothing to change in (they use full-width combos with no trailing item); needs a look at narrow widths and scales in the running app |
 | 2. Input display styles, icons and tooltips, Devices pane | 2a, 2b, 2c, 14 | M | Code complete (4c); Virtual Devices header confirmed collapsed by default; SDL identifiers stay as shown (question 2 closed); the rest of the UI not yet seen with real controllers |
 | 3. Haptic command reference | 3 | M | Code written (4g); table, docs and generated reference tested; Output pane section only syntax checked, not seen in the running app |
-| 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Not started |
+| 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Code written (4h); store, payload splitter and classifier tested (27 tests); capture hooks and pages compile-checked only, WebSocket hooks not compiled (no uWebSockets here); not seen in the running app |
 | 5. Constant outputs | 11 | M | Not started |
 | 6. Editable field and category catalog | 5, 6, 7, 8 | L | Not started |
 | 7. Application icon | 4 | M | Not started |
@@ -183,6 +183,17 @@ Found while starting: the table is not called `kHapticFields` in this tree. It w
 - Tests: `tests/test_haptic_field_table.cpp`, 8 cases (unique path and type string, argument names match the type string, side only on trigger paths, subchannel form agrees with `ParseSubchannelPath`, example command, generated Markdown equals the committed file). They compile and pass with g++ and googletest 1.14.
 - Checked: the new panel passes a g++ syntax check against Dear ImGui (docking) and SDL3; `OutputMapper.cpp` and `OSCServer.cpp` show no errors from these changes (the remaining errors come from the stand-in liblo header and an older SDL3 than the project uses). Not checked: a full CMake build, the other test files, the panel in the running app.
 - Not done: the Protocols editor row (type string and argument names next to the path box). The WebSocket parser comment in `HapticParser.cpp` lists `wave_type` as 0 Sine, 1 Triangle, 2 SawtoothUp, 3 SawtoothDown; `HapticPeriodicType` has Square at 1, so that comment is out of date.
+
+### 4h. Stage 4, Network Debug and Diagnostics (13 December 2026)
+
+- Engine-free, tested (`tests/test_network_debug.cpp`, 27 cases, compiled and run with g++ and googletest 1.14): `Network/NetworkMessageStore` (one row per transport, direction, client and path; change counter that moves only when the value changes; rate; bounded sparkline history; limits of 2000 rows and 64 clients with a dropped counter; pause, clear; capture off by default), `Network/WebSocketPayload.h` (splits a payload into rows: haptic effects by effect name and `effect_type`, other objects one row per key, anything else one `(text)` row, never throws), `Network/PathClassifier` (active, inactive, unknown; OSC subchannel paths; a haptic path with no matching target is inactive).
+- `Network/NetworkDebugIndex.cpp` builds the index from `HapticFieldTable` and `ProtocolRegistry`, with the same path and enabled rule as `OSCServer::RebuildInputHandlersFor`. Not tested (needs the registry).
+- Capture hooks: OSC receive in `dynamic_field_handler`, `haptic_subchannel_handler` and `generic_handler`; OSC send in `Send`; WebSocket receive in the `.message` callback and send in `Broadcast(msg, opCode)`. Every hook starts with one atomic check, so with the capture off nothing is formatted or stored. The capture is on only while the Network Debug page is open, unless "Keep capturing when this page is closed" is set.
+- Pages: `UI/NetworkDebugPanel` (grouped by client, filter, in and out, unknown only, changing only, sort, pause, clear, copy and save to `network_debug.txt` in the data folder, row detail with a copy button for the path and for a test message) and `UI/DiagnosticsPanel` (the output preview, the protocol view, the definition names). Colours were picked to be readable on both themes; every row also has a text badge and a tooltip with the reason.
+- Fixed on the way: the OSC "Recv:" log line for haptic messages ended in `]]`.
+- Not checked: the WebSocket hooks (uWebSockets is not available here, so `WebSocketServer.cpp` was only compiled with WebSockets off, which skips them), a full CMake build, and the pages in the running app (layout, the three colours on each theme, the sparkline in the table).
+- Known limits: a WebSocket message handled by a legacy `IProtocol` (not a definition field and not a haptic effect) is shown as unknown; WebSocket haptic rows carry no device id, so they are only checked against "any target set up"; sent rows are not classified.
+- Questions 1 and 7 are closed: Diagnostics is its own entry, and the active section is not persisted.
 
 ### 4a. Remaining work to completion (12 December 2026)
 
@@ -272,30 +283,30 @@ What the tab shows (13, 1a):
 
 Tasks:
 
-- [ ] New sidebar entries `Network Debug` and `Diagnostics` (decided: Diagnostics is its own entry). Adding it shifts the later entries: check whether the selected page index is persisted in preferences and keep old values mapping to the right page.
-- [ ] Capture points. Receive: the OSC handlers in `OSCServer` (`generic_handler`, `dynamic_field_handler`, `haptic_subchannel_handler`, the table handlers) and the inbound parse in `WebSocketServer`. Send: the OSC send path (`m_send_address`) and the WebSocket send and broadcast path. Each capture point pushes one record (transport, direction, peer host and port, path, type string, arguments, timestamp, known flag) to one small thread-safe store. The handlers run on the network threads and the UI on the main thread.
-- [ ] Capturing sent messages must not slow the send loop: the send path pushes a record only when the Network Debug tab or a debug flag is active, and does nothing otherwise. Sent messages go out at the input poll rate, so the same one-slot-per-path rule below is essential.
-- [ ] Store. A map from (transport, direction, peer, path) to the latest arguments, a change counter, the last change time and a message rate. No history beyond a short sparkline of recent values per entry, so memory stays bounded.
-- [ ] Known check. One engine-free function `ClassifyPath(transport, path, typeString, registry) -> {state: Active | InactiveKnown | Unknown, reason}`, shared with the stage 3 haptic table and `ProtocolRegistry`, so the colour coding and the real dispatch cannot disagree. "Active" must use the same lookup the dispatcher uses. Build an index of paths and keys over all saved definitions once and rebuild it when definitions or the active selection change, not per message.
-- [ ] Row detail on click: all arguments in full, the raw type string, the known reason, and a copy button for the path and for a ready-to-send test message.
-- [ ] Values of a type the viewer does not know (blobs, strings) are shown as the type plus a short text; a malformed message never crashes the UI.
-- [ ] Bound the store (maximum peers and paths, the oldest quiet entry is dropped) so a port scan or a noisy sender cannot grow it without limit. Show a notice when an entry was dropped.
-- [ ] Optional on haptic paths: show whether a target accepted the command (virtual id found or not). Build it only if the capture can reach `HapticDispatcher` cheaply, otherwise leave it for later.
-- [ ] Settings: option to keep the capture on while the tab is closed, off by default. Option to save the current table to a text file for a bug report.
+- [x] (ids 8 and 9, the section is not persisted so no migration; both reuse existing icons) New sidebar entries `Network Debug` and `Diagnostics` (decided: Diagnostics is its own entry). Adding it shifts the later entries: check whether the selected page index is persisted in preferences and keep old values mapping to the right page.
+- [x] Capture points. Receive: the OSC handlers in `OSCServer` (`generic_handler`, `dynamic_field_handler`, `haptic_subchannel_handler`, the table handlers) and the inbound parse in `WebSocketServer`. Send: the OSC send path (`m_send_address`) and the WebSocket send and broadcast path. Each capture point pushes one record (transport, direction, peer host and port, path, type string, arguments, timestamp, known flag) to one small thread-safe store. The handlers run on the network threads and the UI on the main thread.
+- [x] Capturing sent messages must not slow the send loop: the send path pushes a record only when the Network Debug tab or a debug flag is active, and does nothing otherwise. Sent messages go out at the input poll rate, so the same one-slot-per-path rule below is essential.
+- [x] Store. A map from (transport, direction, peer, path) to the latest arguments, a change counter, the last change time and a message rate. No history beyond a short sparkline of recent values per entry, so memory stays bounded.
+- [x] Known check. One engine-free function `ClassifyPath(transport, path, typeString, registry) -> {state: Active | InactiveKnown | Unknown, reason}`, shared with the stage 3 haptic table and `ProtocolRegistry`, so the colour coding and the real dispatch cannot disagree. "Active" must use the same lookup the dispatcher uses. Build an index of paths and keys over all saved definitions once and rebuild it when definitions or the active selection change, not per message.
+- [x] Row detail on click: all arguments in full, the raw type string, the known reason, and a copy button for the path and for a ready-to-send test message.
+- [x] Values of a type the viewer does not know (blobs, strings) are shown as the type plus a short text; a malformed message never crashes the UI.
+- [x] Bound the store (maximum peers and paths, the oldest quiet entry is dropped) so a port scan or a noisy sender cannot grow it without limit. Show a notice when an entry was dropped.
+- [ ] (not built) Optional on haptic paths: show whether a target accepted the command (virtual id found or not). Build it only if the capture can reach `HapticDispatcher` cheaply, otherwise leave it for later.
+- [x] Settings: option to keep the capture on while the tab is closed, off by default. Option to save the current table to a text file for a bug report.
 
 Diagnostics (1b):
 
-- [ ] Add the `Diagnostics` sidebar entry (its own entry, not a tab of Network Debug) and move the existing outbound preview there (`GetOutputPreview`: OSC or WebSocket view, active definition, analog, digital, analog-to-digital and channel mix values). Leave a one line link at the bottom of the Input pane or a collapsed copy.
-- [ ] Show which protocol view (OSC or WebSocket) is previewed and which definition each is bound to; the preview depends on `selectedProtocolView`.
-- [ ] Preview stays side effect free: `GetOutputPreview` never changes toggle or edge state today (see the comment in `OutputRuntimeUpdater.cpp`); keep that when it is called from a second page.
+- [x] Add the `Diagnostics` sidebar entry (its own entry, not a tab of Network Debug) and move the existing outbound preview there (`GetOutputPreview`: OSC or WebSocket view, active definition, analog, digital, analog-to-digital and channel mix values). Leave a one line link at the bottom of the Input pane or a collapsed copy.
+- [x] Show which protocol view (OSC or WebSocket) is previewed and which definition each is bound to; the preview depends on `selectedProtocolView`.
+- [x] (nothing changed in the preview code; the Input page copy is now a collapsed header that only computes while open) Preview stays side effect free: `GetOutputPreview` never changes toggle or edge state today (see the comment in `OutputRuntimeUpdater.cpp`); keep that when it is called from a second page.
 
 Tests:
 
-- [ ] **(test)** The store: latest value per (transport, direction, peer, path), change counter moves only when the value changes, filters, bounds and eviction, clear, concurrent push and read.
-- [ ] **(test)** The same path from two peers gives two rows; an in and an out message on the same path give two rows.
-- [ ] **(test)** `ClassifyPath`: every entry of the haptic table with a target is Active, subchannel paths are Active, a field path of the active definition is Active, the same path in a non-active saved definition is InactiveKnown, a made up path is Unknown, and switching the active definition flips Active and InactiveKnown without a restart.
-- [ ] **(test)** Capture is off by default and sending with capture off creates no records.
-- [ ] **(test)** `GetOutputPreview` called twice in a row leaves `digitalToggleStates` unchanged.
+- [x] **(test)** The store: latest value per (transport, direction, peer, path), change counter moves only when the value changes, filters, bounds and eviction, clear, concurrent push and read.
+- [x] **(test)** The same path from two peers gives two rows; an in and an out message on the same path give two rows.
+- [x] **(test)** `ClassifyPath` (named `ClassifyReceived`; tested on a hand built index, `BuildPathIndex` itself needs `ProtocolRegistry` and has no test): every entry of the haptic table with a target is Active, subchannel paths are Active, a field path of the active definition is Active, the same path in a non-active saved definition is InactiveKnown, a made up path is Unknown, and switching the active definition flips Active and InactiveKnown without a restart.
+- [x] **(test)** Capture is off by default and sending with capture off creates no records.
+- [ ] (not done, needs the profile store and device manager) **(test)** `GetOutputPreview` called twice in a row leaves `digitalToggleStates` unchanged.
 
 ### Stage 5: constant outputs (M)
 
