@@ -335,7 +335,6 @@ add_executable(InputBridge
     src/UI/AboutWindow.cpp
     src/UI/DebugLogPanel.cpp
     src/UI/HapticReferencePanel.cpp
-    src/UI/NetworkDebugPanel.cpp
     src/UI/DiagnosticsPanel.cpp
     src/Network/NetworkMessageStore.cpp
     src/Network/PathClassifier.cpp

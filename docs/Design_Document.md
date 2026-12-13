@@ -1,6 +1,6 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.13.0 · revision 15 (stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
+Design document · app version 0.13.0 · revision 16 (Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
@@ -195,6 +195,16 @@ Found while starting: the table is not called `kHapticFields` in this tree. It w
 - Changes after the first test (13 December): rows keep their position (default sort is "first seen", name and last change are options), the sparkline has its own `Graph` column, and gamepad, wheel and keyboard UI navigation are off by default (`DisableGamepadNavigation` and `DisableKeyboardNavigation` default to true, `Application::SetupImGui` no longer enables the flags; a value saved earlier by the user still wins).
 - Known limits: a WebSocket message handled by a legacy `IProtocol` (not a definition field and not a haptic effect) is shown as unknown; WebSocket haptic rows carry no device id, so they are only checked against "any target set up"; sent rows are not classified.
 - Questions 1 and 7 are closed: Diagnostics is its own entry, and the active section is not persisted.
+
+### 4i. Network Debug and Diagnostics merged (13 December 2026)
+
+Requested after testing: one `Diagnostics` page instead of two, tabs per transport and direction, and no plain text preview.
+
+- Sidebar: one `Diagnostics` entry (section id 8). `NetworkDebugPanel` became `DiagnosticsPanel`; the old text-only Diagnostics panel is gone.
+- Tabs: `OSC send`, `OSC receive`, `WebSocket send` and `WebSocket receive`. The toolbar (capture, pause, clear, copy, save, filter, changing only, sort, keep capturing) is shared by all tabs. The direction combo was removed, the tabs replace it.
+- `Unknown only` (toolbar): on the receive tabs, shows only paths and keys that nothing in the app handles. A separate Unmapped tab was tried and removed again at the reporter's request. The State column is hidden on the two send tabs.
+- The plain text output preview is removed from the Input page and from Diagnostics (feedback 1b is now met by the tabs, not by moving the text). `InputMapper::GetOutputPreview` and `OutputRuntimeUpdater::GetOutputPreview` still exist in the code, unused by the UI, so the planned preview test can still be written against them.
+- Compile-checked only (g++, ImGui, SDL3, uWebSockets); not seen in the running app.
 
 ### 4a. Remaining work to completion (12 December 2026)
 

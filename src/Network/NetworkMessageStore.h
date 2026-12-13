@@ -13,7 +13,7 @@
 /**
  * @file NetworkMessageStore.h
  *
- * Latest-value store behind the "Network Debug" page. The network threads push
+ * Latest-value store behind the "Diagnostics" page. The network threads push
  * one Record per sent or received OSC / WebSocket message; the store keeps ONE
  * entry per (transport, direction, peer, path), updated in place, so the page
  * shows a row whose values change instead of a scrolling list.

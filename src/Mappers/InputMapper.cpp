@@ -54,11 +54,6 @@ bool InputMapper::Update(bool dynamic_rate) {
                              dynamic_rate);
 }
 
-std::string InputMapper::GetActiveOutputDefinitionName() const {
-    const auto* d = m_Store.GetActiveOutputDefinition();
-    return d ? d->name : std::string();
-}
-
 std::string InputMapper::GetOutputPreview() {
     const auto* profile = m_Store.CurrentProfile();
     if (!profile) return "No active profile selected.";

@@ -9,7 +9,7 @@
  * @file WebSocketPayload.h
  *
  * Turns one WebSocket text payload into the (path, value) rows shown on the
- * Network Debug page. Header only and engine free so it can be unit tested.
+ * Diagnostics page. Header only and engine free so it can be unit tested.
  *
  *  - A haptic command (`{"effect":"rumble", ...}`) becomes one row whose path is the
  *    effect name, with `/<effect_type>` appended for `dualsense_trigger`.

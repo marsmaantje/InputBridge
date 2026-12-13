@@ -18,7 +18,7 @@
 #include <thread>
 
 namespace {
-    // Network Debug capture for one WebSocket payload. A single call per message;
+    // Diagnostics capture for one WebSocket payload. A single call per message;
     // a no-op (one atomic load) while the capture is off.
     void CaptureWebSocket(NetDebug::Direction dir, const std::string& peer, std::string_view payload, bool binary) {
         NetDebug::Store& store = NetDebug::Store::Instance();

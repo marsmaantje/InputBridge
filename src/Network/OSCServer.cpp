@@ -63,8 +63,8 @@ namespace {
 
 static std::atomic<bool> s_isDestroyed{false};
 
-// -- Network Debug capture ----------------------------------------------------
-// One call per received or sent message. While the Network Debug capture is off
+// -- Diagnostics capture ----------------------------------------------------
+// One call per received or sent message. While the Diagnostics capture is off
 // (the default) this is a single atomic load and nothing else.
 namespace {
 void CaptureOsc(NetDebug::Direction dir, const std::string& peer, const char* path, const char* types,
