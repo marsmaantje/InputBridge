@@ -1,6 +1,6 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.14.0-alpha · revision 18 (MIDI send and receive noted as a potential future feature; new feedback item 16, side by side send and receive view on Diagnostics, added and coded; Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
+Design document · app version 0.14.0-alpha · revision 20 (stage 6a, built-in catalog as data, coded, see 4l; stage 5, constant outputs, coded and tested, see 4k; MIDI send and receive noted as a potential future feature; new feedback item 16, side by side send and receive view on Diagnostics, added and coded; Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 14 December 2026 (stages 1 to 5 coded; stage 6a coded and tested, see 4l; Linux build and `ctest` run, Windows and macOS not built; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
@@ -107,8 +107,8 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | 2. Input display styles, icons and tooltips, Devices pane | 2a, 2b, 2c, 14 | M | Complete; input names and icons confirmed correct by the reporter |
 | 3. Haptic command reference | 3 | M | Code complete; Output pane reference seen by the reporter, its height fix and the Protocols editor line not yet seen |
 | 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Complete; feedback 16 (side by side view) coded, not yet seen in the running app; Diagnostics page confirmed working by the reporter |
-| 5. Constant outputs | 11 | M | Not started |
-| 6. Editable field and category catalog | 5, 6, 7, 8 | L | Not started |
+| 5. Constant outputs | 11 | M | Code complete and tested; `Constant Outputs` section in the Input pane not yet seen in the running app |
+| 6. Editable field and category catalog | 5, 6, 7, 8 | L | 6a code complete and tested (shipped `builtin_fields.json`, overrides, system fields, missing-field rows); 6b to 6e not started |
 | 7. Application icon | 4 | M | Not started |
 | 8. Portable controller mappings | 12 | M to L | Not started |
 | 9. Quality gates and release | all | S | Not started |
@@ -217,11 +217,40 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 - Version 0.14.0-alpha; "Floofy" added to the beta testers.
 - Checked: Linux build without X11 or Wayland, 582 tests pass. Windows and macOS not built.
 
-### 4a. Remaining work to completion (13 December 2026)
+### 4a. Remaining work to completion (14 December 2026)
 
 - On-screen check of narrow widths and UI scales (stage 1), the command reference height and the Protocols editor argument line (stage 3).
 - Feedback 16, the side by side toggle on Diagnostics (stage 4): coded and syntax checked; on-screen check outstanding.
-- Stages 5 to 9: not started.
+- Stage 5: the `Constant Outputs` section at narrow widths, and both System sources against a running OSC and WebSocket server (see 4k).
+- Stage 6a: the `[system]`, `(override)` and `Restore default` row controls in the Protocols editor, and a missing-field definition, seen in the running app (see 4l). Overrides can only be created by hand until 6b exposes Edit on shipped rows.
+- Stages 6b to 9: not started.
+
+### 4k. Stage 5, constant outputs (14 December 2026)
+
+- `InputMapping/ConstantOutputs.h` (new, engine-free, no ImGui or SDL call): the rules for a constant (`MappingTypes.h` gained `ConstantMapping` and `SystemConstantSource`), `ResolveConstantAnalogValue`/`ResolveConstantDigitalValue`, `HasBoundAnalogInput`/`HasBoundDigitalInput` (the precedence rule) and the additive JSON.
+- Runtime (`OutputRuntimeUpdater.cpp`): a constant is the base value of an analog field (`ComputeAnalogValues`) and of a digital field (`ResolveSingleDigitalField`, and the starting value of the first Toggle/SetOn/SetOff press). Button-to-analog, channel mixes, momentary mappings and toggle state still override it in the existing order. The "has a source" checks accept a constant, so a constant-only field is sent and previewed; preview lines add ` (constant)` when no device input shadows it. Constants take part in the change snapshot and the 500 ms resend, so a host that starts later still receives them.
+- A cleared axis source (an `outputToInput` entry with axis -1 and instance 0) no longer hides the constant: only a bound source counts.
+- System sources: `server_running` (the OSC or WebSocket server is bound) and `client_seen` (OSC's existing client set or a live WebSocket client), both across both transports because one profile runs both servers.
+- Profile: `constant_mappings` is additive. Files now carry `"profile_version": 2`; before the first rewrite of a file without it, the original is copied to `mappings/backups/<name>.pre-v2.json` (the protocol editor's `BackupManager` uses a different root and is left alone). Old profiles load unchanged, and an older build ignores both keys.
+- Input pane: a `Constant Outputs` section after the analog channels, with the target field (analog and digital fields of the active definition), a float box or checkbox that follows the field type, a `System` checkbox that swaps the value for a source combo, `missing field`, `duplicate` (an earlier row wins) and `overridden` warnings, and Delete.
+- `IsOutputAddressBound` (used by the legacy wheel and button send paths) counts a constant, so a constant-only legacy field is still sent.
+- Tests: `tests/test_constant_outputs.cpp`, 27 cases: resolution of all three kinds, `server_running`/`client_seen` transitions, the shadow rule against axis, button, channel mix and analog-to-digital inputs, duplicate lookup, and the JSON round trip including hand-edited values. Full Linux build; 609 of 609 `ctest` tests pass.
+- Decisions: constants are their own list, so the planned "remove the `instance_id == 0` skip in `ApplyButtonOverrides` for the new kind" was not needed; that skip still guards button mappings without a device. The `connection_established` catalog field stays open with stage 6a as planned; the two System sources can already drive any enabled digital field, so `ConnectionEstablished` can be tried today by pointing a constant at one.
+- Not checked: the section in the running app (layout at narrow widths) and both System sources against real servers.
+
+### 4l. Stage 6a, built-in catalog as data (14 December 2026)
+
+- `Protocols/BuiltinFieldCatalog.h` (new, engine-free): the compiled table moved out of `ProtocolRegistry`, 54 output fields and 28 input fields, each with an `order`. It stays as the fallback for a missing or invalid shipped file.
+- `protocols/builtin_fields.json` (new, shipped and copied next to the executable like the rest of `protocols/`): the same table with `order` and a `"system": true` flag on the fields code dispatches by id.
+- `ProtocolDefinition.h`: `FieldDescriptor` gained `order` and `isSystem`; the id of a shipped field is documented as stable.
+- Loading: `LoadShippedBuiltinCatalog()` reads `SDL_GetBasePath()/protocols/builtin_fields.json` and falls back section by section to the compiled table. Fields are sorted by `order`. A hand-edited file cannot unlock a system field by dropping the flag: the compiled id list is checked as well.
+- User changes are overrides, not edits of the shipped file: `Protocols/FieldCatalogJson.h` (new) parses and writes the catalog shape, and an `input_fields.json` entry with `"override": true` replaces the matching built-in by id. `ParseOverride` applies only the keys the entry states, so an override can change just the path and keep every other shipped value. Entries without the flag that carry a built-in id are still treated as stale copies from older builds and ignored, so an app update can change the defaults. Custom output and custom input fields are now both written back; the old save path wrote only `output_fields` and dropped custom haptic fields.
+- `protocols/README.md` and the seeded `protocols/input_fields.json` describe the two-file split: `builtin_fields.json` is read-only reference data, custom fields and overrides live in `input_fields.json`, and a definition entry whose id is gone appears under `Missing fields`.
+- Registry: `RestoreFieldDefault(id)` and `IsFieldOverridden(id)` added. `UpdateOutputField` keeps a shipped field's id and a system field's type; `DeleteOutputField` refuses built-ins and system fields. The editor row shows `[system]`, `(override)` and a `Restore default` button when an override exists.
+- Missing fields: a definition entry whose id is not in the catalog is no longer auto-registered as a generic custom field. It is kept, logged, and shown under `Missing fields` with a one-click `Remove`, so a removed or renamed field is visible instead of silently invented.
+- Tests: 13 cases added to `tests/test_protocol_data.cpp`: shipped file equals the compiled table field by field, unique ids across both catalogs, sequential order, the system-flag split against `HapticFieldTable` ids, parse/serialise round trip, partial overrides inheriting the shipped values, and the override rules (unknown id rejected, custom field rejected, system type protected). Full Linux build; 622 of 622 `ctest` tests pass.
+- Decisions: the shipped file is read from the install directory instead of being copied into the writable protocols directory, so an app update refreshes the defaults and user changes stay in `input_fields.json`. 6b still owns the visible Edit action on shipped rows; until then an override can only be created by writing the entry by hand.
+- Not checked: the new editor tags, the `Restore default` button and a missing-field row in the running app.
 
 ## 5. Recommended stages
 
@@ -356,14 +385,14 @@ Design:
 
 Tasks:
 
-- [ ] Profile schema: add `constantMappings` (optional, default empty) in `MappingProfileStore`, with a profile version bump and a backup before the first rewrite. Old profiles load unchanged.
-- [ ] Runtime: extend `ComputeAnalogValues` and `ResolveSingleDigitalField`, and the "has a source" checks (`HasAnalogFieldSource` and its digital twin) so a field with only a constant is sent and previewed instead of skipped.
-- [ ] Remove the `instance_id == 0` skip in `ApplyButtonOverrides` only for the new mapping kind; the old behaviour for unbound button mappings stays.
-- [ ] Input pane: a "Constant Outputs" section (add, delete, target field combo from the enabled fields of the active protocol, value or system source). Show the field type so an analog field gets a float box and a digital field gets a checkbox.
-- [ ] Field usage validation (the analog-to-digital editor already has it): warn when a constant is shadowed by a bound input.
-- [ ] Preview lines for constants, marked as constant.
-- [ ] Ship a field `connection_established` (digital, path `/input/connection_established`, key `connection_established`) in the catalog once stage 6 allows it, and add it to the Resonite template protocols.
-- [ ] **(test)** Constant analog and digital values reach the output maps; precedence against axis, button and mix; a profile with no constants behaves as before; a profile round trip; `server_running` and `client_seen` transitions. `test_input_source.cpp` and `test_protocol_data.cpp` are the closest starting points.
+- [x] (14 December: additive, `"profile_version": 2`, one-time copy to `mappings/backups/<name>.pre-v2.json`; see 4k) Profile schema: add `constantMappings` (optional, default empty) in `MappingProfileStore`, with a profile version bump and a backup before the first rewrite. Old profiles load unchanged.
+- [x] (constants are the base in `ComputeAnalogValues` and `ResolveSingleDigitalField`; a cleared source no longer hides them) Runtime: extend `ComputeAnalogValues` and `ResolveSingleDigitalField`, and the "has a source" checks (`HasAnalogFieldSource` and its digital twin) so a field with only a constant is sent and previewed instead of skipped.
+- [x] (not needed: constants are a separate list, so the button-mapping skip is untouched; see 4k) Remove the `instance_id == 0` skip in `ApplyButtonOverrides` only for the new mapping kind; the old behaviour for unbound button mappings stays.
+- [x] (analog and digital targets, value box or checkbox, `System` checkbox and source combo, missing/duplicate/overridden warnings) Input pane: a "Constant Outputs" section (add, delete, target field combo from the enabled fields of the active protocol, value or system source). Show the field type so an analog field gets a float box and a digital field gets a checkbox.
+- [x] (`overridden` badge and tooltip in the row) Field usage validation (the analog-to-digital editor already has it): warn when a constant is shadowed by a bound input.
+- [x] (` (constant)` after the value when no device input shadows it) Preview lines for constants, marked as constant.
+- [ ] (blocked on 6a as planned; both System sources can already drive any enabled digital field, which covers the request for today) Ship a field `connection_established` (digital, path `/input/connection_established`, key `connection_established`) in the catalog once stage 6 allows it, and add it to the Resonite template protocols.
+- [x] (14 December: `tests/test_constant_outputs.cpp`, 27 cases, no SDL device needed; the output-map order is asserted through the same shadow helpers the runtime uses) **(test)** Constant analog and digital values reach the output maps; precedence against axis, button and mix; a profile with no constants behaves as before; a profile round trip; `server_running` and `client_seen` transitions. `test_input_source.cpp` and `test_protocol_data.cpp` are the closest starting points.
 
 ### Stage 6: editable field and category catalog (L)
 
@@ -371,12 +400,12 @@ Feedback 7, 5, 6 and 8. This is the largest change and touches the stored format
 
 6a. Catalog as data (7), M.
 
-- [ ] Export the 100 or so built-in entries of `LoadBuiltinCatalog` to a shipped file, `protocols/builtin_fields.json`, in the same schema as `input_fields.json` (id, label, category, type, `oscPath`, `wsKey`) plus a new `order` value. A test keeps the file and the old table identical during the move.
-- [ ] Load the shipped file at start; if it is missing or invalid, fall back to the compiled table so the app never starts with an empty catalog.
-- [ ] User changes to a shipped field are stored in the user catalog as an override by id, not by editing the shipped file, so an update of the app can add new defaults without losing changes. A "Restore default" action removes the override.
-- [ ] Split the fields that are bound to code from the rest. The haptic receive fields (`haptic_*`, `xbox_trigger`, `ds_trigger_*`, `rumble_*`) are dispatched by id from the stage 3 table and keep a "system" flag: path and key stay editable, id, type and deletion do not. Output side fields such as `btn_weapon_main` carry no code binding and become ordinary data. Before this, search the source for any code that switches on a literal field id (battery and touch fields are the likely ones) and list them as system fields too.
-- [ ] Stable ids: ids of shipped fields never change, because protocol definitions and mapping profiles refer to them (the repository's definitions use `btn_weapon_main` already).
-- [ ] Migration: a definition that refers to an id that no longer exists keeps the entry and shows it as "missing field" with a one click remove, instead of dropping it silently.
+- [x] (14 December: `protocols/builtin_fields.json`, compiled fallback in `Protocols/BuiltinFieldCatalog.h`, `order` on every entry; a test compares the file and the table; see 4l) Export the 100 or so built-in entries of `LoadBuiltinCatalog` to a shipped file, `protocols/builtin_fields.json`, in the same schema as `input_fields.json` (id, label, category, type, `oscPath`, `wsKey`) plus a new `order` value. A test keeps the file and the old table identical during the move.
+- [x] (section-by-section fallback: a missing or truncated section keeps the compiled list) Load the shipped file at start; if it is missing or invalid, fall back to the compiled table so the app never starts with an empty catalog.
+- [x] (14 December: `"override": true` entries; `RestoreFieldDefault`/`IsFieldOverridden`, `Restore default` row button; edit UI arrives with 6b; see 4l) User changes to a shipped field are stored in the user catalog as an override by id, not by editing the shipped file, so an update of the app can add new defaults without losing changes. A "Restore default" action removes the override.
+- [x] (14 December: `isSystem` on `FieldDescriptor`; the 26 ids in `HapticFieldTable`, `rumble_left` and `rumble_right` are not; the registry keeps the id and type and refuses deletion; see 4l) Split the fields that are bound to code from the rest. The haptic receive fields (`haptic_*`, `xbox_trigger`, `ds_trigger_*`, `rumble_*`) are dispatched by id from the stage 3 table and keep a "system" flag: path and key stay editable, id, type and deletion do not. Output side fields such as `btn_weapon_main` carry no code binding and become ordinary data. Before this, search the source for any code that switches on a literal field id (battery and touch fields are the likely ones) and list them as system fields too.
+- [x] (14 December: `UpdateOutputField` keeps a shipped id; the shipped file and the compiled table are the reference; see 4l) Stable ids: ids of shipped fields never change, because protocol definitions and mapping profiles refer to them (the repository's definitions use `btn_weapon_main` already).
+- [x] (14 December: unknown ids without an inline definition are kept and shown under `Missing fields` with `Remove`; see 4l) Migration: a definition that refers to an id that no longer exists keeps the entry and shows it as "missing field" with a one click remove, instead of dropping it silently.
 
 6b. Edit Field (5), S.
 

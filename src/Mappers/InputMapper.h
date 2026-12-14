@@ -39,6 +39,7 @@ class InputMapper {
     using ButtonToDigitalMapping = InputMapping::ButtonToDigitalMapping;
     using AnalogToDigitalMapping = InputMapping::AnalogToDigitalMapping;
     using ChannelMix = InputMapping::ChannelMix;
+    using ConstantMapping = InputMapping::ConstantMapping;
     using MappingProfile = InputMapping::MappingProfile;
 
     static InputMapper& GetInstance();

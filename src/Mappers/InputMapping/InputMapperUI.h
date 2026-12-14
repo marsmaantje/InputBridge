@@ -65,6 +65,7 @@ class InputMapperUI {
 
     // -- DrawMappingContent's sections ---------------------------------------
     void DrawAnalogOutputSection(MappingProfile& profile, const ProtocolDefinition* outDef, bool& changed);
+    void DrawConstantOutputSection(MappingProfile& profile, const ProtocolDefinition* outDef, bool& changed);
     void DrawDigitalOutputSection(MappingProfile& profile, const ProtocolDefinition* outDef, bool& changed);
     void DrawButtonToAnalogSection(MappingProfile& profile, const ProtocolDefinition* outDef, bool& changed);
     void DrawChannelMixSection(MappingProfile& profile, const ProtocolDefinition* outDef, bool& changed);

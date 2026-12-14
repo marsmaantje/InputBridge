@@ -1,5 +1,6 @@
 #include "InputMapperUI.h"
 
+#include "ConstantOutputs.h"
 #include "InputSignalProcessing.h"
 #include "MappingProfileStore.h"
 #include "OutputRange.h"
@@ -753,6 +754,7 @@ void InputMapperUI::DrawMappingContent() {
 
     ImGui::Spacing();
     DrawAnalogOutputSection(profile, outDef, changed);
+    DrawConstantOutputSection(profile, outDef, changed);
     DrawDigitalOutputSection(profile, outDef, changed);
     DrawButtonToAnalogSection(profile, outDef, changed);
     DrawChannelMixSection(profile, outDef, changed);
@@ -833,6 +835,159 @@ void InputMapperUI::DrawAnalogOutputSection(MappingProfile& profile, const Proto
             ImGui::PopID();
         }
         ImGui::EndTable();
+    }
+}
+
+void InputMapperUI::DrawConstantOutputSection(MappingProfile& profile, const ProtocolDefinition* outDef,
+                                               bool& changed) {
+    if (!outDef) return; // constants are defined against the active protocol's fields
+    auto analogFields = GetEnabledFields(*outDef, FieldType::AnalogAxis);
+    auto digitalFields = GetEnabledFields(*outDef, FieldType::DigitalButton);
+    if (analogFields.empty() && digitalFields.empty()) return;
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(1.f, 0.8f, 0.3f, 1.f), "Constant Outputs  (%s)", outDef->name.c_str());
+    ImGui::TextWrapped("Send a fixed value, or a live server/client flag, for a field that has no device input. A "
+                       "constant is the base value of the field: axis, button, channel mix and analog-to-digital "
+                       "mappings override it.");
+    if (ImGui::Button("Add Constant")) {
+        profile.constantMappings.push_back({});
+        changed = true;
+    }
+
+    int toDelete = -1;
+    if (ImGui::BeginTable("t_constants", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable)) {
+        ImGui::TableSetupColumn("Field", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, 190.f);
+        ImGui::TableSetupColumn("System", ImGuiTableColumnFlags_WidthFixed, 55.f);
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableHeadersRow();
+
+        for (int i = 0; i < (int)profile.constantMappings.size(); ++i) {
+            auto& c = profile.constantMappings[i];
+            bool rc = false;
+            ImGui::PushID(9000 + i);
+            ImGui::TableNextRow();
+
+            // -- Target field: analog and digital fields of the active definition
+            ImGui::TableSetColumnIndex(0);
+            const FieldDescriptor* targetFd = nullptr;
+            std::string targetLabel = c.target_field_id.empty() ? "None" : c.target_field_id;
+            for (auto& [pf2, fd2] : analogFields)
+                if (pf2->fieldId == c.target_field_id) { targetFd = fd2; targetLabel = fd2->label + "  (analog)"; break; }
+            for (auto& [pf2, fd2] : digitalFields)
+                if (pf2->fieldId == c.target_field_id) { targetFd = fd2; targetLabel = fd2->label + "  (digital)"; break; }
+
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::BeginCombo("##ctarget", targetLabel.c_str())) {
+                if (ImGui::Selectable("None", c.target_field_id.empty())) {
+                    c.target_field_id.clear();
+                    rc = true;
+                }
+                if (!analogFields.empty()) {
+                    ImGui::SeparatorText("Analog");
+                    for (auto& [pf2, fd2] : analogFields) {
+                        bool s = c.target_field_id == pf2->fieldId;
+                        if (ImGui::Selectable((fd2->label + "##cta" + pf2->fieldId).c_str(), s)) {
+                            c.target_field_id = pf2->fieldId;
+                            rc = true;
+                        }
+                        if (s) ImGui::SetItemDefaultFocus();
+                    }
+                }
+                if (!digitalFields.empty()) {
+                    ImGui::SeparatorText("Digital");
+                    for (auto& [pf2, fd2] : digitalFields) {
+                        bool s = c.target_field_id == pf2->fieldId;
+                        if (ImGui::Selectable((fd2->label + "##ctd" + pf2->fieldId).c_str(), s)) {
+                            c.target_field_id = pf2->fieldId;
+                            rc = true;
+                        }
+                        if (s) ImGui::SetItemDefaultFocus();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SetItemTooltip("Output field this constant writes to. Must be enabled in the active definition.");
+
+            // The stored kind follows the field type unless the user chose a
+            // System source; this also repairs a hand-edited mismatch.
+            const bool targetIsAnalog = targetFd && targetFd->type == FieldType::AnalogAxis;
+            const bool targetIsDigital = targetFd && targetFd->type == FieldType::DigitalButton;
+            if (targetFd && c.kind != ConstantMapping::Kind::System)
+                c.kind = targetIsAnalog ? ConstantMapping::Kind::Analog : ConstantMapping::Kind::Digital;
+
+            // -- Value (or system source)
+            ImGui::TableSetColumnIndex(1);
+            if (c.kind == ConstantMapping::Kind::System) {
+                int sourceIdx = c.system_source == SystemConstantSource::ClientSeen ? 1 : 0;
+                const char* sourceNames[] = {"Server running", "Client seen"};
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                if (ImGui::Combo("##csrc", &sourceIdx, sourceNames, IM_ARRAYSIZE(sourceNames))) {
+                    c.system_source = sourceIdx == 1 ? SystemConstantSource::ClientSeen
+                                                     : SystemConstantSource::ServerRunning;
+                    rc = true;
+                }
+                ImGui::SetItemTooltip("Server running: true while the OSC or WebSocket server is listening.\n"
+                                      "Client seen: true while a client has been heard from recently (cleared by "
+                                      "the existing client timeout).\nNeither promises that the host received "
+                                      "anything: a UDP sender cannot know.");
+            } else if (targetIsDigital) {
+                if (ImGui::Checkbox("##cbool", &c.digital_value)) rc = true;
+                ImGui::SetItemTooltip("The 0/1 value sent while no device input drives this field.");
+            } else {
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                if (ImGui::DragFloat("##cvalue", &c.analog_value, 0.01f, 0.f, 0.f, "%.4f")) rc = true;
+                ImGui::SetItemTooltip("The number sent while no device input drives this field. Drag, or Ctrl+Click "
+                                      "to type a value.");
+            }
+
+            // -- System flag
+            ImGui::TableSetColumnIndex(2);
+            bool isSystem = c.kind == ConstantMapping::Kind::System;
+            if (ImGui::Checkbox("##csys", &isSystem)) {
+                c.kind = isSystem ? ConstantMapping::Kind::System
+                                  : (targetIsDigital ? ConstantMapping::Kind::Digital : ConstantMapping::Kind::Analog);
+                rc = true;
+            }
+            ImGui::SetItemTooltip("Send a live connection flag instead of a fixed value.");
+
+            // -- Warnings + delete
+            ImGui::TableSetColumnIndex(3);
+            bool warned = false;
+            if (!c.target_field_id.empty() && !targetFd) {
+                ImGui::TextColored(ImVec4(1.f, 0.4f, 0.4f, 1.f), "missing field");
+                ImGui::SetItemTooltip("The field is not in the active definition. Pick another one or delete this "
+                                      "constant.");
+                warned = true;
+            } else {
+                bool duplicate = false;
+                for (int j = 0; j < i && !duplicate; ++j)
+                    duplicate = !c.target_field_id.empty() &&
+                                profile.constantMappings[j].target_field_id == c.target_field_id;
+                if (duplicate) {
+                    ImGui::TextColored(ImVec4(1.f, 0.75f, 0.2f, 1.f), "duplicate");
+                    ImGui::SetItemTooltip("An earlier constant already targets this field; this one is ignored.");
+                    warned = true;
+                } else if (ConstantIsShadowed(profile, c.target_field_id)) {
+                    ImGui::TextColored(ImVec4(1.f, 0.75f, 0.2f, 1.f), "overridden");
+                    ImGui::SetItemTooltip("A device input also writes this field, so the constant is only its base "
+                                          "value: the input wins whenever it is active.");
+                    warned = true;
+                }
+            }
+            if (warned) SameLineIfFits(ImGui::CalcTextSize("Delete").x + ImGui::GetStyle().FramePadding.x * 2);
+            if (ImGui::Button("Delete")) toDelete = i;
+
+            if (rc) changed = true;
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    if (toDelete != -1) {
+        profile.constantMappings.erase(profile.constantMappings.begin() + toDelete);
+        changed = true;
     }
 }
 

@@ -1,8 +1,11 @@
 #include "App/Log.h"
+#include "BuiltinFieldCatalog.h"
+#include "FieldCatalogJson.h"
 #include "ProtocolRegistry.h"
 #include "Network/OSCServer.h"
 #include "Utils/XdgDirs.h"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -61,26 +64,42 @@ void ProtocolRegistry::ReloadFieldCatalog() {
 }
 
 void ProtocolRegistry::AddOutputField(const FieldDescriptor& fd) {
-    for (auto& f : m_outputFields) {
-        if (f.id == fd.id) return; // Already exists
+    if (fd.id.empty()) return;
+    if (FieldCatalogJson::Contains(m_outputFields, fd.id) ||
+        FieldCatalogJson::Contains(m_inputFields, fd.id)) return; // Already exists
+
+    FieldDescriptor added = fd;
+    added.isBuiltIn = false;
+    added.isSystem  = false;
+    if (added.order <= 0) {
+        int highest = 0;
+        for (const auto& f : m_outputFields) highest = std::max(highest, f.order);
+        added.order = highest + 1;
     }
-    m_outputFields.push_back(fd);
+    m_outputFields.push_back(std::move(added));
     SaveFieldCatalog();
 }
 
 void ProtocolRegistry::UpdateOutputField(const std::string& originalId, const FieldDescriptor& fd) {
-    for (auto& f : m_outputFields) {
-        if (f.id == originalId) {
-            f = fd;
-            SaveFieldCatalog();
-            return;
-        }
-    }
+    FieldDescriptor* existing = FieldCatalogJson::FindById(m_outputFields, originalId);
+    if (!existing) return;
+
+    FieldDescriptor updated = fd;
+    // A shipped field keeps its id; a system field also keeps its type.
+    if (existing->isBuiltIn) updated.id = existing->id;
+    updated.isBuiltIn = existing->isBuiltIn;
+    updated.isSystem  = existing->isSystem;
+    if (existing->isSystem) updated.type = existing->type;
+
+    *existing = std::move(updated);
+    SaveFieldCatalog();
 }
 
 void ProtocolRegistry::DeleteOutputField(const std::string& id) {
     auto it = std::remove_if(m_outputFields.begin(), m_outputFields.end(),
-                             [&](const FieldDescriptor& fd) { return fd.id == id && !fd.isBuiltIn; });
+                             [&](const FieldDescriptor& fd) {
+                                 return fd.id == id && !fd.isBuiltIn && !fd.isSystem;
+                             });
     if (it != m_outputFields.end()) {
         m_outputFields.erase(it, m_outputFields.end());
         SaveFieldCatalog();
@@ -89,30 +108,68 @@ void ProtocolRegistry::DeleteOutputField(const std::string& id) {
 
 void ProtocolRegistry::SaveFieldCatalog() {
     json j;
-    json arr = json::array();
-    for (const auto& fd : m_outputFields) {
-        if (fd.isBuiltIn) continue;
-        // Skip entries whose ID is already registered in the input catalog -
-        // those were misplaced by an older code path and should not be
-        // persisted regardless of which category name they carry.
-        bool duplicateInOtherCatalog = false;
-        for (const auto& other : m_inputFields)
-            if (other.id == fd.id) { duplicateInOtherCatalog = true; break; }
-        if (duplicateInOtherCatalog) continue;
-        json item;
-        item["id"] = fd.id;
-        item["label"] = fd.label;
-        item["category"] = fd.category;
-        item["type"] = (fd.type == FieldType::DigitalButton) ? "digital" : "analog";
-        item["oscPath"] = fd.defaultOscPath;
-        item["wsKey"] = fd.defaultWsKey;
-        arr.push_back(item);
-    }
-    j["output_fields"] = arr;
+
+    // Writes one catalog section: custom fields as themselves, built-ins only
+    // when they differ from the shipped defaults, and never a field that is
+    // already registered on the other side.
+    auto writeSection = [&](const char* key,
+                            const std::vector<FieldDescriptor>& catalog,
+                            const std::vector<FieldDescriptor>& defaults,
+                            const std::vector<FieldDescriptor>& otherCatalog) {
+        json arr = json::array();
+        for (const auto& fd : catalog) {
+            if (fd.id.empty()) continue;
+            if (fd.isBuiltIn) {
+                const FieldDescriptor* def = FieldCatalogJson::FindById(defaults, fd.id);
+                if (!def || FieldCatalogJson::SameAsDefault(fd, *def)) continue;
+                arr.push_back(FieldCatalogJson::SerializeField(fd, true));
+            } else {
+                if (FieldCatalogJson::Contains(otherCatalog, fd.id)) continue;
+                arr.push_back(FieldCatalogJson::SerializeField(fd, false));
+            }
+        }
+        j[key] = std::move(arr);
+    };
+
+    writeSection("output_fields", m_outputFields, m_defaultOutputFields, m_inputFields);
+    writeSection("input_fields",  m_inputFields,  m_defaultInputFields,  m_outputFields);
 
     std::string path = GetProtocolsDir() + "input_fields.json";
     std::ofstream ofs(path);
     if (ofs) ofs << j.dump(4);
+}
+
+bool ProtocolRegistry::RestoreFieldDefault(const std::string& id) {
+    if (auto* fd = FieldCatalogJson::FindById(m_outputFields, id)) {
+        const FieldDescriptor* def = FieldCatalogJson::FindById(m_defaultOutputFields, id);
+        if (fd->isBuiltIn && def) {
+            *fd = *def;
+            SaveFieldCatalog();
+            return true;
+        }
+        return false;
+    }
+    if (auto* fd = FieldCatalogJson::FindById(m_inputFields, id)) {
+        const FieldDescriptor* def = FieldCatalogJson::FindById(m_defaultInputFields, id);
+        if (fd->isBuiltIn && def) {
+            *fd = *def;
+            SaveFieldCatalog();
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ProtocolRegistry::IsFieldOverridden(const std::string& id) const {
+    if (const auto* fd = FieldCatalogJson::FindById(m_outputFields, id)) {
+        const FieldDescriptor* def = FieldCatalogJson::FindById(m_defaultOutputFields, id);
+        return fd->isBuiltIn && def && !FieldCatalogJson::SameAsDefault(*fd, *def);
+    }
+    if (const auto* fd = FieldCatalogJson::FindById(m_inputFields, id)) {
+        const FieldDescriptor* def = FieldCatalogJson::FindById(m_defaultInputFields, id);
+        return fd->isBuiltIn && def && !FieldCatalogJson::SameAsDefault(*fd, *def);
+    }
+    return false;
 }
 
 const std::vector<FieldPreset>& ProtocolRegistry::GetPresets() const {
@@ -490,6 +547,9 @@ static void BootstrapFromInstallDir(const std::string& prefProtocolsDir) {
         for (const auto& entry : fs::directory_iterator(src)) {
             if (!entry.is_regular_file()) continue;
             if (entry.path().extension() != ".json") continue;
+            // The built-in catalog is read from the install directory directly,
+            // so a copy in the writable protocols dir would only go stale.
+            if (entry.path().filename() == "builtin_fields.json") continue;
             fs::path dstFile = fs::path(dst) / entry.path().filename();
             if (!fs::exists(dstFile)) {
                 std::error_code ec;
@@ -531,54 +591,41 @@ void ProtocolRegistry::LoadFieldCatalog() {
 
     try {
         json j = json::parse(ifs);
-        // Merge extra output fields from the config file (user may add custom axes)
-        if (j.contains("output_fields") && j["output_fields"].is_array()) {
-            for (const auto& item : j["output_fields"]) {
-                FieldDescriptor fd;
-                fd.id             = item.value("id",       "");
-                fd.label          = item.value("label",    fd.id);
-                fd.category       = item.value("category", "Custom");
-                std::string type  = item.value("type",     "analog");
-                fd.type           = (type == "digital") ? FieldType::DigitalButton : FieldType::AnalogAxis;
-                fd.defaultOscPath = item.value("oscPath",  "/" + fd.id);
-                fd.defaultWsKey   = item.value("wsKey",    fd.id);
-                fd.isBuiltIn      = false;
 
-                // Skip if already present in either catalog, a field that
-                // belongs in m_inputFields (e.g. a built-in sensor or button)
-                // must not be duplicated into m_outputFields regardless of
-                // what was written to input_fields.json by an older code path.
-                bool exists = false;
-                for (const auto& existing : m_outputFields)
-                    if (existing.id == fd.id) { exists = true; break; }
-                if (!exists)
-                    for (const auto& existing : m_inputFields)
-                        if (existing.id == fd.id) { exists = true; break; }
-                if (!exists && !fd.id.empty())
-                    m_outputFields.push_back(fd);
-            }
-        }
-        // Merge extra input fields from the config file (user may add custom haptic/rumble fields)
-        if (j.contains("input_fields") && j["input_fields"].is_array()) {
-            for (const auto& item : j["input_fields"]) {
-                FieldDescriptor fd;
-                fd.id             = item.value("id",       "");
-                fd.label          = item.value("label",    fd.id);
-                fd.category       = item.value("category", "Custom Haptic");
-                std::string type  = item.value("type",     "analog"); // Input fields are currently all analog for haptics
-                fd.type           = (type == "digital") ? FieldType::DigitalButton : FieldType::AnalogAxis;
-                fd.defaultOscPath = item.value("oscPath",  "/" + fd.id);
-                fd.defaultWsKey   = item.value("wsKey",    fd.id);
-                fd.isBuiltIn      = false;
+        // A user entry is either a custom field or, with "override": true, a
+        // replacement for a shipped field. Entries without the flag that
+        // happen to carry a built-in id are stale copies written by older
+        // builds; they are ignored so an app update can change the defaults.
+        auto loadSection = [&](const char* key, std::vector<FieldDescriptor>& catalog,
+                               const std::vector<FieldDescriptor>& otherCatalog) {
+            if (!j.contains(key) || !j[key].is_array()) return;
+            for (const auto& item : j[key]) {
+                FieldDescriptor fd = FieldCatalogJson::ParseField(item, false);
+                if (fd.id.empty()) continue;
 
-                // Only add if not already present (built-ins take precedence by id)
-                bool exists = false;
-                for (const auto& existing : m_inputFields)
-                    if (existing.id == fd.id) { exists = true; break; }
-                if (!exists && !fd.id.empty())
-                    m_inputFields.push_back(fd);
+                if (item.value("override", false)) {
+                    const FieldDescriptor* def = FieldCatalogJson::FindById(catalog, fd.id);
+                    if (!def) {
+                        LOG_WARN(kTag, "Ignoring override for unknown field '%s'", fd.id.c_str());
+                        continue;
+                    }
+                    FieldCatalogJson::ApplyOverride(
+                        catalog, FieldCatalogJson::ParseOverride(item, *def));
+                    continue;
+                }
+
+                if (FieldCatalogJson::Contains(catalog, fd.id)) continue;
+                // A field is registered on exactly one side of the catalog.
+                if (FieldCatalogJson::Contains(otherCatalog, fd.id)) continue;
+
+                fd.isBuiltIn = false;
+                fd.isSystem  = false;
+                catalog.push_back(std::move(fd));
             }
-        }
+        };
+
+        loadSection("output_fields", m_outputFields, m_inputFields);
+        loadSection("input_fields",  m_inputFields,  m_outputFields);
     } catch (const std::exception& e) {
     LOG_ERROR(kTag, "Failed to parse input_fields.json: %s", e.what());
     }
@@ -750,21 +797,25 @@ void ProtocolRegistry::LoadDefinitionFiles() {
                     }
 
                     if (!known) {
-                        FieldDescriptor fd;
-                        fd.id        = f.fieldId;
-                        fd.isBuiltIn = false;
-                        if (f.hasInlineDef) {
-                            fd.label    = f.inlineLabel;
-                            fd.category = f.inlineCategory;
-                            fd.type     = f.inlineType;
+                        // An unknown field with no inline definition is a
+                        // mapping to a field this build does not ship. Keep
+                        // the entry so the editor can show it as missing and
+                        // offer a one-click remove; do not invent a catalog
+                        // entry that hides the problem.
+                        if (!f.hasInlineDef) {
+                            LOG_WARN(kTag, "Protocol '%s' refers to unknown field '%s'; keeping the entry as missing",
+                                     def.name.c_str(), f.fieldId.c_str());
                         } else {
-                            fd.label    = f.fieldId;
-                            fd.category = "Custom (imported)";
-                            fd.type     = FieldType::DigitalButton;
+                            FieldDescriptor fd;
+                            fd.id        = f.fieldId;
+                            fd.isBuiltIn = false;
+                            fd.label     = f.inlineLabel;
+                            fd.category  = f.inlineCategory;
+                            fd.type      = f.inlineType;
+                            fd.defaultOscPath = f.oscPath.empty() ? ("/" + f.fieldId) : f.oscPath;
+                            fd.defaultWsKey   = f.wsKey.empty()   ? f.fieldId         : f.wsKey;
+                            catalog.push_back(fd);
                         }
-                        fd.defaultOscPath = f.oscPath.empty() ? ("/" + f.fieldId) : f.oscPath;
-                        fd.defaultWsKey   = f.wsKey.empty()   ? f.fieldId         : f.wsKey;
-                        catalog.push_back(fd);
                     }
                 }
             }
@@ -821,150 +872,61 @@ void ProtocolRegistry::WriteDefaultFieldCatalog() {
 // --- Built-in field catalogs -------------------------------------------------
 
 void ProtocolRegistry::LoadBuiltinCatalog() {
-    m_outputFields.clear();
-    m_inputFields.clear();
+    m_outputFields = BuiltinFieldCatalog::BuildOutputFields();
+    m_inputFields  = BuiltinFieldCatalog::BuildInputFields();
+    LoadShippedBuiltinCatalog();
+    // Keep the values the app shipped with. Overrides are compared against
+    // these, and "Restore default" copies them back.
+    m_defaultOutputFields = m_outputFields;
+    m_defaultInputFields  = m_inputFields;
+}
 
-    auto addOut = [&](const char* id, const char* label, const char* cat, FieldType type, const char* oscPath, const char* wsKey) {
-        FieldDescriptor fd;
-        fd.id             = id;
-        fd.label          = label;
-        fd.category       = cat;
-        fd.type           = type;
-        fd.defaultOscPath = oscPath;
-        fd.defaultWsKey   = wsKey;
-        fd.isBuiltIn      = true;
-        m_outputFields.push_back(fd);
-    };
+// Loads "protocols/builtin_fields.json" from the read-only install directory.
+// The compiled table stays in place for a section the file does not provide,
+// so a missing or truncated file can never start the app with an empty catalog.
+bool ProtocolRegistry::LoadShippedBuiltinCatalog() {
+    std::ifstream ifs(GetInstallProtocolsDir() + "builtin_fields.json");
+    if (!ifs.is_open()) return false;
 
-    // -- Analog axes ----------------------------------------------------------
-    addOut("axis_steering",   "Steering / Yaw",  "Analog Axes", FieldType::AnalogAxis, "/input/yaw",        "yaw");
-    addOut("axis_throttle",   "Throttle",        "Analog Axes", FieldType::AnalogAxis, "/input/throttle",   "throttle");
-    addOut("axis_clutch",     "Clutch",          "Analog Axes", FieldType::AnalogAxis, "/input/clutch",     "clutch");
-    addOut("axis_brake",      "Brake",           "Analog Axes", FieldType::AnalogAxis, "/input/brake",      "brake");
-    addOut("axis_handbrake",  "Handbrake",       "Analog Axes", FieldType::AnalogAxis, "/input/handbrake",  "handbrake");
-    addOut("axis_pitch",      "Pitch",           "Analog Axes", FieldType::AnalogAxis, "/input/pitch",      "pitch");
-    addOut("axis_roll",       "Roll",            "Analog Axes", FieldType::AnalogAxis, "/input/roll",       "roll");
-    addOut("axis_collective", "Collective",      "Analog Axes", FieldType::AnalogAxis, "/input/collective", "collective");
+    try {
+        json j = json::parse(ifs);
 
-    // -- Digital: Vehicle -----------------------------------------------------
-    addOut("btn_gear_up",     "Gear Up",         "Digital: Vehicle", FieldType::DigitalButton, "/input/gear_up",   "gear_up");
-    addOut("btn_gear_down",   "Gear Down",       "Digital: Vehicle", FieldType::DigitalButton, "/input/gear_down", "gear_down");
-    addOut("btn_neutral",     "Neutral",         "Digital: Vehicle", FieldType::DigitalButton, "/input/neutral",   "neutral");
-    addOut("btn_reverse",     "Reverse",         "Digital: Vehicle", FieldType::DigitalButton, "/input/reverse",   "reverse");
-    addOut("btn_gear_1",      "1st Gear",        "Digital: Vehicle", FieldType::DigitalButton, "/input/gear_1",    "gear_1");
-    addOut("btn_gear_2",      "2nd Gear",        "Digital: Vehicle", FieldType::DigitalButton, "/input/gear_2",    "gear_2");
-    addOut("btn_gear_3",      "3rd Gear",        "Digital: Vehicle", FieldType::DigitalButton, "/input/gear_3",    "gear_3");
-    addOut("btn_gear_4",      "4th Gear",        "Digital: Vehicle", FieldType::DigitalButton, "/input/gear_4",    "gear_4");
-    addOut("btn_gear_5",      "5th Gear",        "Digital: Vehicle", FieldType::DigitalButton, "/input/gear_5",    "gear_5");
-    addOut("btn_gear_6",      "6th Gear",        "Digital: Vehicle", FieldType::DigitalButton, "/input/gear_6",    "gear_6");
-    addOut("btn_gear_7",      "7th Gear",        "Digital: Vehicle", FieldType::DigitalButton, "/input/gear_7",    "gear_7");
-    addOut("btn_drive_fwd",   "Drive FWD",       "Digital: Vehicle", FieldType::DigitalButton, "/input/fwd",       "fwd");
-    addOut("btn_drive_bwd",   "Drive BWD",       "Digital: Vehicle", FieldType::DigitalButton, "/input/bwd",       "bwd");
-    addOut("btn_drive_awd",   "Drive AWD",       "Digital: Vehicle", FieldType::DigitalButton, "/input/awd",       "awd");
-    addOut("btn_drive_4wd",   "Drive 4WD",       "Digital: Vehicle", FieldType::DigitalButton, "/input/4wd",       "4wd");
-    addOut("btn_difflock_f",  "Diff-lock Front", "Digital: Vehicle", FieldType::DigitalButton, "/input/difflock_front", "difflock_front");
-    addOut("btn_difflock_b",  "Diff-lock Rear",  "Digital: Vehicle", FieldType::DigitalButton, "/input/difflock_rear",  "difflock_rear");
+        auto readSection = [&](const char* key, std::vector<FieldDescriptor>& out) {
+            if (!j.contains(key) || !j[key].is_array()) return false;
+            std::vector<FieldDescriptor> parsed;
+            for (const auto& item : j[key]) {
+                FieldDescriptor fd = FieldCatalogJson::ParseField(item, true);
+                if (fd.id.empty()) continue;
+                if (FieldCatalogJson::Contains(parsed, fd.id)) {
+                    LOG_WARN(kTag, "Duplicate field id '%s' in builtin_fields.json", fd.id.c_str());
+                    continue;
+                }
+                // A hand-edited file cannot unlock a field that code dispatches
+                // by id, even if the "system" flag is missing.
+                if (!item.contains("system") && BuiltinFieldCatalog::IsSystemField(fd.id))
+                    fd.isSystem = true;
+                parsed.push_back(std::move(fd));
+            }
+            if (parsed.empty()) return false;
+            std::stable_sort(parsed.begin(), parsed.end(),
+                             [](const FieldDescriptor& a, const FieldDescriptor& b) {
+                                 return a.order < b.order;
+                             });
+            out = std::move(parsed);
+            return true;
+        };
 
-    // -- Digital: Lights ------------------------------------------------------
-    addOut("btn_lights",      "Lights",          "Digital: Lights", FieldType::DigitalButton, "/input/lights",      "lights");
-    addOut("btn_beam",        "Low/High Beam",   "Digital: Lights", FieldType::DigitalButton, "/input/beam",        "beam");
-    addOut("btn_parking",     "Parking Light",   "Digital: Lights", FieldType::DigitalButton, "/input/parking",     "parking");
-    addOut("btn_fog",         "Fog Light",       "Digital: Lights", FieldType::DigitalButton, "/input/fog",         "fog");
-    addOut("btn_turn_left",   "Turn Left",       "Digital: Lights", FieldType::DigitalButton, "/input/turn_left",   "turn_left");
-    addOut("btn_turn_right",  "Turn Right",      "Digital: Lights", FieldType::DigitalButton, "/input/turn_right",  "turn_right");
-    addOut("btn_hazard",      "Hazard",          "Digital: Lights", FieldType::DigitalButton, "/input/hazard",      "hazard");
-
-    // -- Digital: Other -------------------------------------------------------
-    addOut("btn_engine",      "Engine",          "Digital: Other",  FieldType::DigitalButton, "/input/engine",      "engine");
-    addOut("btn_horn",        "Horn",            "Digital: Other",  FieldType::DigitalButton, "/input/horn",        "horn");
-    addOut("btn_cam_switch",  "Camera Switch",   "Digital: Other",  FieldType::DigitalButton, "/input/cam_switch",  "cam_switch");
-    addOut("btn_landing_gear","Landing Gear",    "Digital: Other",  FieldType::DigitalButton, "/input/landing_gear","landing_gear");
-    addOut("btn_boost",       "Boost / Special", "Digital: Other",  FieldType::DigitalButton, "/input/boost",       "boost");
-    addOut("btn_jump",        "Jump",            "Digital: Other",  FieldType::DigitalButton, "/input/jump",        "jump");
-    addOut("btn_weapon_main", "Weapon Main",     "Digital: Other",  FieldType::DigitalButton, "/input/weapon_main", "weapon_main");
-    addOut("btn_weapon_sec",  "Weapon Secondary","Digital: Other",  FieldType::DigitalButton, "/input/weapon_sec",  "weapon_sec");
-    addOut("btn_reload",      "Reload",          "Digital: Other",  FieldType::DigitalButton, "/input/reload",      "reload");
-
-    // -- Sensors: Gyroscope ---------------------------------------------------
-    // Available on DualSense and Steam Controller.  Values normalised to [-1, 1].
-    addOut("sensor_gyro_x",   "Gyro X (pitch)",    "Sensors: Gyroscope",      FieldType::AnalogAxis,   "/sensor/gyro/x",         "gyro_x");
-    addOut("sensor_gyro_y",   "Gyro Y (yaw)",      "Sensors: Gyroscope",      FieldType::AnalogAxis,   "/sensor/gyro/y",         "gyro_y");
-    addOut("sensor_gyro_z",   "Gyro Z (roll)",     "Sensors: Gyroscope",      FieldType::AnalogAxis,   "/sensor/gyro/z",         "gyro_z");
-
-    // -- Sensors: Accelerometer -----------------------------------------------
-    addOut("sensor_accel_x",  "Accel X (lateral)",  "Sensors: Accelerometer", FieldType::AnalogAxis,  "/sensor/accel/x",        "accel_x");
-    addOut("sensor_accel_y",  "Accel Y (vertical)", "Sensors: Accelerometer", FieldType::AnalogAxis,  "/sensor/accel/y",        "accel_y");
-    addOut("sensor_accel_z",  "Accel Z (fore/aft)", "Sensors: Accelerometer", FieldType::AnalogAxis,  "/sensor/accel/z",        "accel_z");
-
-    // -- Sensors: Touchpad ----------------------------------------------------
-    // x/y centred: left/top=-1, right/bottom=+1.  Pressure: [0, 1].
-    addOut("sensor_touch_x",     "Touch X (centered)",  "Sensors: Touchpad", FieldType::AnalogAxis,    "/sensor/touch/x",        "touch_x");
-    addOut("sensor_touch_y",     "Touch Y (centered)",  "Sensors: Touchpad", FieldType::AnalogAxis,    "/sensor/touch/y",        "touch_y");
-    addOut("sensor_touch_p",     "Touch Pressure",      "Sensors: Touchpad", FieldType::AnalogAxis,    "/sensor/touch/pressure", "touch_pressure");
-    addOut("sensor_touch2_x",    "Touch 2 X (centered)","Sensors: Touchpad", FieldType::AnalogAxis,    "/sensor/touch2/x",       "touch2_x");
-    addOut("sensor_touch2_y",    "Touch 2 Y (centered)","Sensors: Touchpad", FieldType::AnalogAxis,    "/sensor/touch2/y",       "touch2_y");
-    addOut("sensor_touch2_p",    "Touch 2 Pressure",    "Sensors: Touchpad", FieldType::AnalogAxis,    "/sensor/touch2/pressure","touch2_pressure");
-    addOut("sensor_touch_active","Touch Active",        "Sensors: Touchpad", FieldType::DigitalButton, "/sensor/touch/active",   "touch_active");
-
-    auto addIn = [&](const char* id, const char* label, const char* cat, const char* oscPath, const char* wsKey) {
-        FieldDescriptor fd;
-        fd.id             = id;
-        fd.label          = label;
-        fd.category       = cat;
-        fd.type           = FieldType::AnalogAxis; // Input fields are currently all analog for haptics
-        fd.defaultOscPath = oscPath;
-        fd.defaultWsKey   = wsKey;
-        fd.isBuiltIn      = true;
-        m_inputFields.push_back(fd);
-    };
-
-    // -- Haptic feedback fields (received from client) ---------------------
-    addIn("haptic_rumble",      "Rumble",                  "Haptic", "/haptic/rumble",      "rumble");
-    addIn("haptic_constant",    "Constant Force",          "Haptic", "/haptic/constant",    "constant");
-    addIn("haptic_periodic",    "Periodic Effect",         "Haptic", "/haptic/periodic",    "periodic");
-    addIn("haptic_condition",   "Condition Effect",        "Haptic", "/haptic/condition",   "condition");
-    addIn("haptic_gain",        "Global Gain",             "Haptic", "/haptic/gain",        "gain");
-    addIn("xbox_trigger",       "Xbox Impulse Trigger",    "Haptic", "/haptic/xbox/trigger", "xbox_trigger");
-    // -- Adaptive Trigger (DualSense) ---------------------------------------
-    // One field per trigger side x effect, since each combination is its
-    // own OSC address/arg signature rather than a single message shape.
-    // Addresses use the same flat /haptic/{name} convention as
-    // the Haptic fields above (rumble, force, periodic, condition, gain),
-    // not nested left/right + effect-name path segments:
-    //   feedback:  iii     (deviceId, position, strength)
-    //   weapon:    iiii    (deviceId, start_position, end_position, strength)
-    //   vibration: iiii    (deviceId, position, amplitude, frequency)
-    //   slope_feedback: iiiii (deviceId, start_position, end_position, start_strength, end_strength)
-    //   multi_position_feedback:  iiiiiiiiiii  (deviceId, strength_0..strength_9)
-    //   multi_position_vibration: iiiiiiiiiiii (deviceId, frequency, amplitude_0..amplitude_9)
-    //   bow:       iiiii   (deviceId, start_position, end_position, strength, snap_force)
-    //   galloping: iiiiii  (deviceId, start_position, end_position, first_foot, second_foot, frequency)
-    //   machine:   iiiiiii (deviceId, start_position, end_position, amplitude_a, amplitude_b, frequency, period)
-    //   off:       (no args)
-    addIn("ds_trigger_left_feedback",   "Left Trigger: Feedback",   "Adaptive Trigger", "/haptic/dualsense/trigger/left/feedback",   "dualsense_trigger_left_feedback");
-    addIn("ds_trigger_right_feedback",  "Right Trigger: Feedback",  "Adaptive Trigger", "/haptic/dualsense/trigger/right/feedback",  "dualsense_trigger_right_feedback");
-    addIn("ds_trigger_left_weapon",     "Left Trigger: Weapon",     "Adaptive Trigger", "/haptic/dualsense/trigger/left/weapon",     "dualsense_trigger_left_weapon");
-    addIn("ds_trigger_right_weapon",    "Right Trigger: Weapon",    "Adaptive Trigger", "/haptic/dualsense/trigger/right/weapon",    "dualsense_trigger_right_weapon");
-    addIn("ds_trigger_left_vibration",  "Left Trigger: Vibration",  "Adaptive Trigger", "/haptic/dualsense/trigger/left/vibration",  "dualsense_trigger_left_vibration");
-    addIn("ds_trigger_right_vibration", "Right Trigger: Vibration", "Adaptive Trigger", "/haptic/dualsense/trigger/right/vibration", "dualsense_trigger_right_vibration");
-    addIn("ds_trigger_left_slope_feedback",  "Left Trigger: Slope Feedback",  "Adaptive Trigger", "/haptic/dualsense/trigger/left/slope_feedback",  "dualsense_trigger_left_slope_feedback");
-    addIn("ds_trigger_right_slope_feedback", "Right Trigger: Slope Feedback", "Adaptive Trigger", "/haptic/dualsense/trigger/right/slope_feedback", "dualsense_trigger_right_slope_feedback");
-    addIn("ds_trigger_left_multi_position_feedback",  "Left Trigger: Multi-Position Feedback",  "Adaptive Trigger", "/haptic/dualsense/trigger/left/multi_position_feedback",  "dualsense_trigger_left_multi_position_feedback");
-    addIn("ds_trigger_right_multi_position_feedback", "Right Trigger: Multi-Position Feedback", "Adaptive Trigger", "/haptic/dualsense/trigger/right/multi_position_feedback", "dualsense_trigger_right_multi_position_feedback");
-    addIn("ds_trigger_left_multi_position_vibration",  "Left Trigger: Multi-Position Vibration",  "Adaptive Trigger", "/haptic/dualsense/trigger/left/multi_position_vibration",  "dualsense_trigger_left_multi_position_vibration");
-    addIn("ds_trigger_right_multi_position_vibration", "Right Trigger: Multi-Position Vibration", "Adaptive Trigger", "/haptic/dualsense/trigger/right/multi_position_vibration", "dualsense_trigger_right_multi_position_vibration");
-    addIn("ds_trigger_left_bow",        "Left Trigger: Bow",        "Adaptive Trigger", "/haptic/dualsense/trigger/left/bow",        "dualsense_trigger_left_bow");
-    addIn("ds_trigger_right_bow",       "Right Trigger: Bow",       "Adaptive Trigger", "/haptic/dualsense/trigger/right/bow",       "dualsense_trigger_right_bow");
-    addIn("ds_trigger_left_galloping",  "Left Trigger: Galloping",  "Adaptive Trigger", "/haptic/dualsense/trigger/left/galloping",  "dualsense_trigger_left_galloping");
-    addIn("ds_trigger_right_galloping", "Right Trigger: Galloping", "Adaptive Trigger", "/haptic/dualsense/trigger/right/galloping", "dualsense_trigger_right_galloping");
-    addIn("ds_trigger_left_machine",    "Left Trigger: Machine",    "Adaptive Trigger", "/haptic/dualsense/trigger/left/machine",    "dualsense_trigger_left_machine");
-    addIn("ds_trigger_right_machine",   "Right Trigger: Machine",   "Adaptive Trigger", "/haptic/dualsense/trigger/right/machine",   "dualsense_trigger_right_machine");
-    addIn("ds_trigger_left_off",        "Left Trigger: Off",        "Adaptive Trigger", "/haptic/dualsense/trigger/left/off",        "dualsense_trigger_left_off");
-    addIn("ds_trigger_right_off",       "Right Trigger: Off",       "Adaptive Trigger", "/haptic/dualsense/trigger/right/off",       "dualsense_trigger_right_off");
-
-    // -- Rumble (simple gamepad) -------------------------------------------
-    addIn("rumble_left",  "Rumble Left Motor",  "Rumble", "/rumble/left",  "rumble_left");
-    addIn("rumble_right", "Rumble Right Motor", "Rumble", "/rumble/right", "rumble_right");
+        const bool haveOutput = readSection("output_fields", m_outputFields);
+        const bool haveInput  = readSection("input_fields",  m_inputFields);
+        if (!haveOutput && !haveInput) {
+            LOG_WARN(kTag, "builtin_fields.json has no usable fields; using the compiled catalog");
+            return false;
+        }
+        return true;
+    } catch (const std::exception& e) {
+        LOG_WARN(kTag, "Failed to parse builtin_fields.json: %s; using the compiled catalog", e.what());
+        return false;
+    }
 }
 
 // --- ID generation -----------------------------------------------------------

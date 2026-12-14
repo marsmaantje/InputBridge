@@ -1,6 +1,6 @@
 {
-    "_comment": "InputBridge external field catalog. Add custom output fields here.",
-    "_note": "Built-in fields (analog axes, vehicle/lights/other buttons, haptic feedback) are always available regardless of this file.",
+    "_comment": "InputBridge external field catalog. Add custom output and input fields here.",
+    "_note": "Built-in fields come from builtin_fields.json and are always available. To change a shipped field, repeat its id with \"override\": true; the values you list replace the shipped ones.",
     "output_fields": [
         {
             "_comment_template": "Copy and modify this block to add a custom field.",

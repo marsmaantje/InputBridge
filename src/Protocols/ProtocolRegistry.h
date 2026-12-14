@@ -42,6 +42,12 @@ public:
     void DeleteOutputField(const std::string& id);
     void SaveFieldCatalog();
 
+    // Restores a shipped field to its built-in values (removes the user
+    // override). Returns false when the id is not a built-in field.
+    bool RestoreFieldDefault(const std::string& id);
+    // True when a built-in field's values differ from the shipped defaults.
+    bool IsFieldOverridden(const std::string& id) const;
+
     // -- Presets --------------------------------------------------------------
     const std::vector<FieldPreset>& GetPresets() const;
     // Re-scans protocols/templates/ and rebuilds m_presets.  Call after saving
@@ -91,15 +97,19 @@ private:
 
     void EnsureDirectories();
     void WriteDefaultFieldCatalog();
-    // Populates m_outputFields/m_inputFields with the canonical, in-code list
-    // of built-in fields. Purely in-memory - built-in fields are no longer
-    // cached to or read from disk.
+    // Populates m_outputFields/m_inputFields from the compiled table, then
+    // replaces it with "protocols/builtin_fields.json" when that shipped file
+    // is present and valid. m_default* keeps the result for override compare
+    // and "Restore default".
     void LoadBuiltinCatalog();
+    bool LoadShippedBuiltinCatalog();
 
     static std::string GenerateId();
 
     std::vector<FieldDescriptor> m_outputFields; // data the server can send out
     std::vector<FieldDescriptor> m_inputFields;  // haptic / rumble data the server can receive
+    std::vector<FieldDescriptor> m_defaultOutputFields; // built-in values, for overrides
+    std::vector<FieldDescriptor> m_defaultInputFields;
     std::vector<ProtocolDefinition> m_definitions;
     std::vector<FieldPreset> m_presets;
 };

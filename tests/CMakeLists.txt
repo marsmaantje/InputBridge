@@ -45,7 +45,8 @@ gtest_discover_tests(test_result)
 
 # 2. test_protocol_data ────────────────────────────────────────────────────────
 add_executable(test_protocol_data test_protocol_data.cpp)
-target_include_directories(test_protocol_data PRIVATE ${IB_SRC} ${IB_WHEELRPM})
+target_include_directories(test_protocol_data PRIVATE ${IB_SRC} ${IB_JSON} ${IB_WHEELRPM})
+target_compile_definitions(test_protocol_data PRIVATE IB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(test_protocol_data PRIVATE GTest::gtest_main SDL3::SDL3)
 gtest_discover_tests(test_protocol_data)
 
@@ -251,6 +252,15 @@ add_executable(test_input_source_json test_input_source_json.cpp)
 target_include_directories(test_input_source_json PRIVATE ${IB_SRC} ${IB_JSON})
 target_link_libraries(test_input_source_json PRIVATE GTest::gtest_main SDL3::SDL3)
 gtest_discover_tests(test_input_source_json)
+
+# test_constant_outputs ─────────────────────────────────────────────────────────
+# Stage 5: constant analog/digital/system values (Mappers/InputMapping/
+# ConstantOutputs.h) - resolution, the shadow rule that decides precedence
+# against axis/button/mix inputs, and the additive profile JSON.
+add_executable(test_constant_outputs test_constant_outputs.cpp)
+target_include_directories(test_constant_outputs PRIVATE ${IB_SRC} ${IB_JSON})
+target_link_libraries(test_constant_outputs PRIVATE GTest::gtest_main SDL3::SDL3)
+gtest_discover_tests(test_constant_outputs)
 
 # test_network_debug ───────────────────────────────────────────────────────────
 # Network Debug store, WebSocket payload splitter and path classifier. No liblo.

@@ -1,6 +1,16 @@
 #include <gtest/gtest.h>
 #include "Protocols/ProtocolDefinition.h"
+#include "Protocols/BuiltinFieldCatalog.h"
+#include "Protocols/FieldCatalogJson.h"
 #include "Devices/VirtualDeviceManager.h"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <string> 
 
 // ═════════════════════════════════════════════════════════════════════════════
 // ProtocolDefinition - default values
@@ -196,4 +206,263 @@ TEST(ProtocolDefinition, MoveTransfersFields) {
     ProtocolDefinition moved = std::move(def);
     ASSERT_EQ(moved.fields.size(), 1u);
     EXPECT_EQ(moved.fields[0].fieldId, "axis_clutch");
+}
+// ═════════════════════════════════════════════════════════════════════════════
+// Built-in catalog as shipped data (stage 6a)
+// ═════════════════════════════════════════════════════════════════════════════
+
+namespace {
+
+std::filesystem::path ShippedCatalogPath() {
+    return std::filesystem::path(IB_SOURCE_DIR) / "protocols" / "builtin_fields.json";
+}
+
+nlohmann::json ReadShippedCatalog() {
+    std::ifstream in(ShippedCatalogPath());
+    EXPECT_TRUE(in.is_open()) << "missing " << ShippedCatalogPath();
+    nlohmann::json j;
+    if (in.is_open()) in >> j;
+    return j;
+}
+
+// Reads one section the same way ProtocolRegistry::LoadShippedBuiltinCatalog
+// does, so the shipped file and the compiled table are compared field by field.
+std::vector<FieldDescriptor> ParseShippedSection(const nlohmann::json& catalog, const char* key) {
+    std::vector<FieldDescriptor> fields;
+    if (!catalog.contains(key)) return fields;
+    for (const auto& item : catalog[key]) {
+        FieldDescriptor fd = FieldCatalogJson::ParseField(item, true);
+        if (fd.id.empty()) continue;
+        if (!item.contains("system") && BuiltinFieldCatalog::IsSystemField(fd.id))
+            fd.isSystem = true;
+        fields.push_back(std::move(fd));
+    }
+    std::stable_sort(fields.begin(), fields.end(),
+                     [](const FieldDescriptor& a, const FieldDescriptor& b) { return a.order < b.order; });
+    return fields;
+}
+
+void ExpectSameField(const FieldDescriptor& actual, const FieldDescriptor& expected) {
+    EXPECT_EQ(actual.id,             expected.id);
+    EXPECT_EQ(actual.label,          expected.label);
+    EXPECT_EQ(actual.category,       expected.category);
+    EXPECT_EQ(actual.type,           expected.type);
+    EXPECT_EQ(actual.defaultOscPath, expected.defaultOscPath);
+    EXPECT_EQ(actual.defaultWsKey,   expected.defaultWsKey);
+    EXPECT_EQ(actual.order,          expected.order);
+    EXPECT_TRUE(actual.isBuiltIn);
+    EXPECT_EQ(actual.isSystem,       expected.isSystem);
+}
+
+} // namespace
+
+TEST(BuiltinFieldCatalog, IdsAreUniqueWithinAndAcrossCatalogs) {
+    std::set<std::string> seen;
+    for (const auto& fd : BuiltinFieldCatalog::OutputFields()) {
+        EXPECT_FALSE(fd.id.empty());
+        EXPECT_TRUE(seen.insert(fd.id).second) << "duplicate output id " << fd.id;
+    }
+    for (const auto& fd : BuiltinFieldCatalog::InputFields()) {
+        EXPECT_FALSE(fd.id.empty());
+        EXPECT_TRUE(seen.insert(fd.id).second) << "duplicate input id " << fd.id;
+    }
+}
+
+TEST(BuiltinFieldCatalog, OrderIsSequentialAndPositive) {
+    int expected = 1;
+    for (const auto& fd : BuiltinFieldCatalog::OutputFields())
+        EXPECT_EQ(fd.order, expected++);
+    expected = 1;
+    for (const auto& fd : BuiltinFieldCatalog::InputFields())
+        EXPECT_EQ(fd.order, expected++);
+}
+
+TEST(BuiltinFieldCatalog, CodeBoundHapticFieldsAreSystemFields) {
+    EXPECT_TRUE(BuiltinFieldCatalog::IsSystemField("haptic_rumble"));
+    EXPECT_TRUE(BuiltinFieldCatalog::IsSystemField("haptic_gain"));
+    EXPECT_TRUE(BuiltinFieldCatalog::IsSystemField("xbox_trigger"));
+    EXPECT_TRUE(BuiltinFieldCatalog::IsSystemField("ds_trigger_left_feedback"));
+    EXPECT_TRUE(BuiltinFieldCatalog::IsSystemField("ds_trigger_right_off"));
+
+    // Addressed through the mapping profile, not dispatched by id.
+    EXPECT_FALSE(BuiltinFieldCatalog::IsSystemField("rumble_left"));
+    EXPECT_FALSE(BuiltinFieldCatalog::IsSystemField("rumble_right"));
+    // Output fields carry no code binding at all.
+    EXPECT_FALSE(BuiltinFieldCatalog::IsSystemField("btn_weapon_main"));
+    EXPECT_FALSE(BuiltinFieldCatalog::IsSystemField("axis_steering"));
+    EXPECT_FALSE(BuiltinFieldCatalog::IsSystemField("no_such_field"));
+}
+
+TEST(BuiltinFieldCatalog, ShippedFileMatchesTheCompiledTable) {
+    const nlohmann::json catalog = ReadShippedCatalog();
+    ASSERT_TRUE(catalog.contains("output_fields"));
+    ASSERT_TRUE(catalog.contains("input_fields"));
+
+    const auto shippedOut = ParseShippedSection(catalog, "output_fields");
+    const auto shippedIn  = ParseShippedSection(catalog, "input_fields");
+    const auto& compiledOut = BuiltinFieldCatalog::OutputFields();
+    const auto& compiledIn  = BuiltinFieldCatalog::InputFields();
+
+    ASSERT_EQ(shippedOut.size(), compiledOut.size());
+    ASSERT_EQ(shippedIn.size(),  compiledIn.size());
+
+    for (size_t i = 0; i < compiledOut.size(); ++i) {
+        SCOPED_TRACE("output " + std::to_string(i));
+        ExpectSameField(shippedOut[i], compiledOut[i]);
+    }
+    for (size_t i = 0; i < compiledIn.size(); ++i) {
+        SCOPED_TRACE("input " + std::to_string(i));
+        ExpectSameField(shippedIn[i], compiledIn[i]);
+    }
+}
+
+TEST(BuiltinFieldCatalog, ShippedFileStatesTheSystemFlagOnlyWhereCodeBindsAnId) {
+    const nlohmann::json catalog = ReadShippedCatalog();
+    for (const auto& item : catalog["output_fields"])
+        EXPECT_FALSE(item.value("system", false)) << item.value("id", "");
+    for (const auto& item : catalog["input_fields"]) {
+        const std::string id = item.value("id", "");
+        const bool expected = BuiltinFieldCatalog::IsSystemField(id);
+        EXPECT_EQ(item.value("system", false), expected) << id;
+    }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// User catalog overrides
+// ═════════════════════════════════════════════════════════════════════════════
+
+TEST(FieldCatalogJson, ParseFieldDefaultsAndTypes) {
+    const FieldDescriptor empty = FieldCatalogJson::ParseField(nlohmann::json::object(), false);
+    EXPECT_TRUE(empty.id.empty());
+    EXPECT_EQ(empty.type, FieldType::AnalogAxis);
+    EXPECT_EQ(empty.order, 0);
+    EXPECT_FALSE(empty.isBuiltIn);
+    EXPECT_FALSE(empty.isSystem);
+
+    const FieldDescriptor digital = FieldCatalogJson::ParseField(
+        {{"id", "x"}, {"type", "digital"}, {"order", 7}}, true);
+    EXPECT_EQ(digital.type, FieldType::DigitalButton);
+    EXPECT_EQ(digital.order, 7);
+    EXPECT_TRUE(digital.isBuiltIn);
+}
+
+TEST(FieldCatalogJson, SerializeRoundTripCarriesOrderAndOverrideFlag) {
+    FieldDescriptor fd;
+    fd.id = "axis_pitch";
+    fd.label = "Pitch";
+    fd.category = "Analog Axes";
+    fd.type = FieldType::AnalogAxis;
+    fd.defaultOscPath = "/input/pitch";
+    fd.defaultWsKey = "pitch";
+    fd.order = 3;
+
+    const nlohmann::json custom = FieldCatalogJson::SerializeField(fd, false);
+    EXPECT_EQ(custom["order"], 3);
+    EXPECT_FALSE(custom.contains("override"));
+
+    const nlohmann::json over = FieldCatalogJson::SerializeField(fd, true);
+    EXPECT_TRUE(over.contains("override"));
+    EXPECT_TRUE(over["override"].get<bool>());
+
+    const FieldDescriptor parsed = FieldCatalogJson::ParseField(over, true);
+    EXPECT_EQ(parsed.id, fd.id);
+    EXPECT_EQ(parsed.order, fd.order);
+    EXPECT_TRUE(parsed.isBuiltIn);
+}
+
+TEST(FieldCatalogJson, SameAsDefaultIgnoresTheOverrideFlag) {
+    FieldDescriptor def;
+    def.id = "btn_horn";
+    def.label = "Horn";
+    def.category = "Digital: Other";
+    def.type = FieldType::DigitalButton;
+    def.defaultOscPath = "/input/horn";
+    def.defaultWsKey = "horn";
+    def.order = 5;
+    def.isBuiltIn = true;
+
+    FieldDescriptor copy = def;
+    copy.isSystem = false;
+    EXPECT_TRUE(FieldCatalogJson::SameAsDefault(copy, def));
+
+    copy.label = "Klaxon";
+    EXPECT_FALSE(FieldCatalogJson::SameAsDefault(copy, def));
+}
+
+TEST(FieldCatalogJson, ApplyOverrideReplacesTheMatchingBuiltIn) {
+    std::vector<FieldDescriptor> fields = BuiltinFieldCatalog::BuildInputFields();
+    const FieldDescriptor base = *FieldCatalogJson::FindById(fields, "haptic_rumble");
+    const FieldDescriptor over = FieldCatalogJson::ParseOverride(
+        {{"id", "haptic_rumble"},
+         {"label", "Rumble (renamed)"},
+         {"category", "Custom Haptic"},
+         {"type", "digital"},             // hand edit: system fields keep their type
+         {"oscPath", "/haptic/my_rumble"},
+         {"wsKey", "my_rumble"},
+         {"override", true}},
+        base);
+
+    ASSERT_TRUE(FieldCatalogJson::ApplyOverride(fields, over));
+    const FieldDescriptor* fd = FieldCatalogJson::FindById(fields, "haptic_rumble");
+    ASSERT_NE(fd, nullptr);
+    EXPECT_EQ(fd->label, "Rumble (renamed)");
+    EXPECT_EQ(fd->category, "Custom Haptic");
+    EXPECT_EQ(fd->defaultOscPath, "/haptic/my_rumble");
+    EXPECT_EQ(fd->defaultWsKey, "my_rumble");
+    EXPECT_EQ(fd->type, FieldType::AnalogAxis); // protected
+    EXPECT_TRUE(fd->isBuiltIn);
+    EXPECT_TRUE(fd->isSystem);
+}
+
+TEST(FieldCatalogJson, ParseOverrideKeepsShippedValuesForMissingKeys) {
+    const FieldDescriptor base = *FieldCatalogJson::FindById(
+        BuiltinFieldCatalog::OutputFields(), "axis_steering");
+
+    const FieldDescriptor over = FieldCatalogJson::ParseOverride(
+        {{"id", "axis_steering"}, {"oscPath", "/input/steer"}}, base);
+
+    EXPECT_EQ(over.id, "axis_steering");
+    EXPECT_EQ(over.defaultOscPath, "/input/steer");
+    // Everything the override did not mention stays as shipped.
+    EXPECT_EQ(over.label, base.label);
+    EXPECT_EQ(over.category, base.category);
+    EXPECT_EQ(over.type, base.type);
+    EXPECT_EQ(over.defaultWsKey, base.defaultWsKey);
+    EXPECT_EQ(over.order, base.order);
+    EXPECT_TRUE(over.isBuiltIn);
+}
+
+TEST(FieldCatalogJson, ParseOverrideNeverChangesASystemFieldType) {
+    const FieldDescriptor base = *FieldCatalogJson::FindById(
+        BuiltinFieldCatalog::InputFields(), "xbox_trigger");
+    const FieldDescriptor over = FieldCatalogJson::ParseOverride(
+        {{"type", "digital"}}, base);
+    EXPECT_EQ(over.type, base.type);
+    EXPECT_TRUE(over.isSystem);
+}
+
+TEST(FieldCatalogJson, ApplyOverrideLeavesOtherFieldsAlone) {
+    std::vector<FieldDescriptor> fields = BuiltinFieldCatalog::BuildOutputFields();
+    const auto before = fields.size();
+    FieldDescriptor over;
+    over.id = "axis_steering";
+    over.label = "Steering";
+    ASSERT_TRUE(FieldCatalogJson::ApplyOverride(fields, over));
+    ASSERT_EQ(fields.size(), before);
+    EXPECT_EQ(FieldCatalogJson::FindById(fields, "axis_throttle")->label, "Throttle");
+}
+
+TEST(FieldCatalogJson, ApplyOverrideRejectsUnknownAndCustomIds) {
+    std::vector<FieldDescriptor> fields = BuiltinFieldCatalog::BuildOutputFields();
+    FieldDescriptor unknown;
+    unknown.id = "does_not_exist";
+    EXPECT_FALSE(FieldCatalogJson::ApplyOverride(fields, unknown));
+
+    FieldDescriptor custom;
+    custom.id = "my_custom_axis";
+    custom.label = "My axis";
+    fields.push_back(custom); // isBuiltIn stays false
+    custom.label = "Renamed";
+    EXPECT_FALSE(FieldCatalogJson::ApplyOverride(fields, custom));
+    EXPECT_EQ(FieldCatalogJson::FindById(fields, "my_custom_axis")->label, "My axis");
 }

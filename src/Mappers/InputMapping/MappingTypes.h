@@ -130,6 +130,27 @@ struct ChannelMix {
     bool                     clamp_output = true;
 };
 
+// Live connection flags a System constant can send. None of them promises
+// delivery: a UDP sender cannot know that the receiver got a packet.
+enum class SystemConstantSource {
+    ServerRunning, // true while an OSC or WebSocket server is bound
+    ClientSeen     // true while a client has been heard from recently
+};
+
+// A value sent for a field that has no device input. It is the base value of
+// the field: axis, button, channel-mix and analog-to-digital mappings override
+// it in that order, so a constant acts as a default or a fallback.
+struct ConstantMapping {
+    std::string target_field_id; // FieldDescriptor::id
+
+    enum class Kind { Analog, Digital, System };
+    Kind kind = Kind::Analog;
+
+    float analog_value = 0.f;   // Kind::Analog
+    bool  digital_value = false; // Kind::Digital
+    SystemConstantSource system_source = SystemConstantSource::ServerRunning; // Kind::System
+};
+
 struct MappingProfile {
     std::string name;
     std::map<std::string, InputSource>      outputToInput;            // fieldId → axis source
@@ -138,6 +159,7 @@ struct MappingProfile {
     std::vector<ButtonToDigitalMapping>     digitalMappings;          // button → digital field
     std::vector<AnalogToDigitalMapping>     analogToDigitalMappings;  // axis → digital field
     std::vector<ChannelMix>                 channelMixes;             // mixed sources → analog field
+    std::vector<ConstantMapping>            constantMappings;         // fixed value / system flag → field
     std::map<std::string, bool>             digitalToggleStates;
 
     // Protocol selections

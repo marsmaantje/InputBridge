@@ -1,4 +1,5 @@
 #include "MappingProfileStore.h"
+#include "ConstantOutputs.h"
 #include "InputSourceJson.h"
 
 #include "App/Log.h"
@@ -20,6 +21,11 @@
 #include <nlohmann/json.hpp>
 
 static constexpr const char* kTag = "InputMapper";
+
+// Profile file version. Version 2 added "constant_mappings"; a file without
+// the key is a version 1 profile and loads unchanged. The version is written
+// on the first save, after the original file has been copied aside.
+static constexpr int kProfileVersion = 2;
 
 using json = nlohmann::json;
 
@@ -148,6 +154,11 @@ void ParseChannelMixes(const json& data, MappingProfile& p) {
     }
 }
 
+void ParseConstantMappings(const json& data, MappingProfile& p) {
+    if (!data.contains("constant_mappings") || !data["constant_mappings"].is_array()) return;
+    for (const auto& item : data["constant_mappings"]) p.constantMappings.push_back(ParseConstantMapping(item));
+}
+
 void ParseServerSettings(const json& data, MappingProfile& p) {
     if (data.contains("digital_toggle_states")) {
         for (const auto& [key, val] : data["digital_toggle_states"].items())
@@ -186,6 +197,7 @@ MappingProfile ParseProfile(const json& data) {
     ParseDigitalMappings(data, p);
     ParseAnalogToDigitalMappings(data, p);
     ParseChannelMixes(data, p);
+    ParseConstantMappings(data, p);
     ParseServerSettings(data, p);
     return p;
 }
@@ -270,6 +282,14 @@ void SerializeChannelMixes(const MappingProfile& profile, json& data) {
     }
 }
 
+void SerializeConstantMappings(const MappingProfile& profile, json& data) {
+    data["constant_mappings"] = json::array();
+    for (const auto& c : profile.constantMappings) {
+        if (c.target_field_id.empty()) continue;
+        data["constant_mappings"].push_back(SerializeConstantMapping(c));
+    }
+}
+
 void SerializeServerSettings(const MappingProfile& profile, json& data) {
     data["digital_toggle_states"] = profile.digitalToggleStates;
 
@@ -293,14 +313,45 @@ void SerializeServerSettings(const MappingProfile& profile, json& data) {
 json SerializeProfile(const MappingProfile& profile) {
     json data;
     data["name"] = profile.name;
+    data["profile_version"] = kProfileVersion;
     SerializeOutputMappings(profile, data);
     SerializeHapticTargets(profile, data);
     SerializeButtonMappings(profile, data);
     SerializeDigitalMappings(profile, data);
     SerializeAnalogToDigitalMappings(profile, data);
     SerializeChannelMixes(profile, data);
+    SerializeConstantMappings(profile, data);
     SerializeServerSettings(profile, data);
     return data;
+}
+
+// Copies a version 1 profile (one without "profile_version") aside once,
+// before the first version 2 save overwrites it. Lives in mappings/backups/
+// so LoadProfiles() (top-level *.json only) never reads it back.
+void BackupPreVersionProfile(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) return;
+    std::ifstream in(path);
+    if (!in) return;
+    json existing;
+    try {
+        existing = json::parse(in);
+    } catch (const std::exception&) {
+        return; // unreadable file: save it as-is rather than refuse to write
+    }
+    if (existing.contains("profile_version")) return;
+
+    auto backupDir = path.parent_path() / "backups";
+    std::filesystem::create_directories(backupDir, ec);
+    if (ec) {
+        LOG_WARN(kTag, "Could not create profile backup folder %s: %s", backupDir.string().c_str(), ec.message().c_str());
+        return;
+    }
+    auto backup = backupDir / (path.stem().string() + ".pre-v2.json");
+    if (std::filesystem::exists(backup, ec)) return;
+    std::filesystem::copy_file(path, backup, ec);
+    if (ec) LOG_WARN(kTag, "Failed to back up profile %s: %s", path.string().c_str(), ec.message().c_str());
+    else LOG_INFO(kTag, "Backed up version 1 profile to %s", backup.string().c_str());
 }
 
 // Seeds bundled preset profiles from the read-only install directory into
@@ -380,6 +431,7 @@ void MappingProfileStore::SaveProfile(const MappingProfile& profile) const {
         auto dir = GetMappingsDirectory();
         if (!std::filesystem::exists(dir)) std::filesystem::create_directories(dir);
         auto path = dir / (profile.name + ".json");
+        BackupPreVersionProfile(path);
         std::ofstream o(path);
         if (o) o << SerializeProfile(profile).dump(4);
     } catch (const std::exception& ex) {
@@ -716,7 +768,9 @@ bool MappingProfileStore::IsOutputAddressBound(std::string_view address) const {
         std::ranges::any_of(profile->channelMixes, [&](const auto& mix) {
             return mix.target_field_id == fieldId && std::ranges::any_of(mix.sources,
                 [&](const auto& source) { return isSourceBound(source.source); });
-        });
+        }) ||
+        std::ranges::any_of(profile->constantMappings,
+            [&](const auto& constant) { return constant.target_field_id == fieldId; });
 }
 
 } // namespace InputMapping

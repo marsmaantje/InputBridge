@@ -1208,6 +1208,20 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                 ImGui::SameLine();
                 ImGui::TextUnformatted(fd.label.c_str());
 
+                const bool overridden = fd.isBuiltIn && registry.IsFieldOverridden(fd.id);
+                if (fd.isSystem) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("[system]");
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Dispatched by id from code. The path and key can be changed; the id and type cannot, and the field cannot be deleted.");
+                }
+                if (overridden) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("(override)");
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("This shipped field has user changes stored in input_fields.json.");
+                }
+
                 if (!fd.isBuiltIn) {
                     ImGui::SameLine();
                     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.6f, 0.2f, 0.2f, 1.0f));
@@ -1340,6 +1354,16 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                         ImGui::SetTooltip("Duplicate field '%s'", fd.label.c_str());
                 }
 
+                if (overridden) {
+                    ImGui::SameLine();
+                    const std::string restoreId = "Restore default##restore_" + fd.id;
+                    if (ImGui::SmallButton(restoreId.c_str()))
+                        registry.RestoreFieldDefault(fd.id);
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Discard the changes stored for '%s' and use the shipped values again.",
+                                          fd.label.c_str());
+                }
+
                 // Show override controls if enabled
                 if (isEnabled && pf) {
                     ImGui::Indent();
@@ -1408,6 +1432,35 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                 }
             }
             ImGui::TreePop();
+        }
+    }
+
+    // Entries that refer to a field this build does not ship. The definition
+    // keeps them (older builds dropped them silently); the editor shows what
+    // is wrong and offers a one-click remove.
+    std::vector<std::string> missing;
+    for (const auto& f : def.fields) {
+        if (f.fieldId.empty()) continue;
+        bool inCatalog = false;
+        for (const auto& fd : catalog)
+            if (fd.id == f.fieldId) { inCatalog = true; break; }
+        if (!inCatalog) missing.push_back(f.fieldId);
+    }
+    if (!missing.empty()) {
+        ImGui::SeparatorText("Missing fields");
+        ImGui::TextDisabled("These entries refer to fields that are not in the catalog.");
+        for (const auto& id : missing) {
+            ImGui::PushID(("missing_" + id).c_str());
+            ImGui::TextColored(ImVec4(1.f, 0.4f, 0.4f, 1.f), "%s", id.c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Remove")) {
+                def.fields.erase(
+                    std::remove_if(def.fields.begin(), def.fields.end(),
+                                   [&](const ProtocolField& f) { return f.fieldId == id; }),
+                    def.fields.end());
+                pendingSave = true;
+            }
+            ImGui::PopID();
         }
     }
 }

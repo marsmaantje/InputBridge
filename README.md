@@ -41,6 +41,7 @@ See the [Wiki](../../wiki) for a full step-by-step guide and reference documenta
 
 * **Analog-to-Digital Mapping** - Experimental mapping editor allows converting analog inputs into digital button outputs using configurable thresholds. Includes live threshold progress previews, protocol integration, OSC output support, field usage validation, and profile persistence.
 * **Advanced Channel Mixing** - Experimental analog channel mixing system supporting full-range and half-range inputs, live output previews, protocol preview integration, and real-time value visualization.
+* **Constant Outputs** - send a fixed number or a fixed 0/1 value for any field that has no device input, or a live connection flag (`server_running`, `client_seen`). A constant is the field's base value, so real input overrides it and it comes back when the input is released.
 * **Enhanced Deadzone Controls** - Deadzone limit expanded to `1.0` with dedicated deadzone indicator markers, improved analog value visualization, and separate dual-direction and single-direction value bars where appropriate.
 * **Kenney Input Prompts Integration** - Integrated Kenney Input Prompts icon font (v1.5) provides controller-aware device, button, axis, and input icons throughout the UI. Includes configurable toggles for device icons and icon-based input labels.
 * **Gyro, Accelerometer & Touchpad Mapping** - map gyroscope rates, accelerometer axes, and touchpad position/pressure directly to output protocol fields, just like regular axes. Split L/R sensors on Joy-Con and Steam Controller are each independently mappable.
@@ -48,7 +49,7 @@ See the [Wiki](../../wiki) for a full step-by-step guide and reference documenta
 * **Wii Remote & Balance Board Support** - talks to Wii Remotes, Wii Remote Plus, Nunchuk, Classic Controller, and Balance Boards directly over raw HID rather than SDL's built-in Wii driver, so IR camera data, extension controller inputs, and full Balance Board weight sensing all show up as regular mappable inputs alongside your other devices. Pair via your OS's Bluetooth settings; on Linux, InputBridge offers a one-click hidraw permission fix if the device doesn't open.
 * **3Dconnexion Support** - SpaceNavigator, SpaceExplorer, SpaceMouse and other 6-DOF devices are read passively over shared HID and bridged to mappable virtual joysticks. Never writes to or exclusively opens the device, so an installed 3DxWare/spacenavd keeps working. Toggle in Settings (**3Dconnexion Device Support**). On Linux, InputBridge offers a one-click hidraw permission fix for these devices too. See [`src/Devices/SpaceMouse/README.md`](src/Devices/SpaceMouse/README.md).
 * **Protocol Editor** - define exactly which fields to send, with custom OSC paths and WebSocket keys. Import, export, duplicate, and version-control protocol files.
-* **Mapping Profiles** - multiple named profiles, each with independent analog mappings, digital mappings, analog-to-digital mappings, channel mixes, server settings, and protocol selections.
+* **Mapping Profiles** - multiple named profiles, each with independent analog mappings, digital mappings, analog-to-digital mappings, channel mixes, constant outputs, server settings, and protocol selections.
 * **Virtual Devices** - create simulated joysticks to test protocols without real hardware.
 * **Undo / Redo** - 50-step history for all protocol editing operations.
 * **Backup Manager** - automatic timestamped backups before every destructive change.
@@ -61,7 +62,7 @@ See the [Wiki](../../wiki) for a full step-by-step guide and reference documenta
 
 ### OSC Server
 
-Sends analog, digital, sensor, battery, analog-to-digital, and channel-mixed data over UDP. Defaults: send `127.0.0.1:9066`, receive `9068`.
+Sends analog, digital, sensor, battery, analog-to-digital, channel-mixed and constant data over UDP. Defaults: send `127.0.0.1:9066`, receive `9068`.
 
 Incoming haptic commands (default paths; each can be changed in the Protocols editor). The first argument is always the virtual device id, and the `slot` argument is required wherever it is listed:
 
@@ -119,7 +120,7 @@ The bundled Steam Link definition (`protocols/definitions/steamlink.json`) uses 
 
 Protocol previews display the currently resolved output values, including analog-to-digital mappings and channel-mixed outputs, making it easier to validate configurations before transmitting data.
 
-Custom fields can be added to `protocols/input_fields.json` and will appear in the Protocol Editor field picker. Reload at runtime via **Protocols → Reload Fields**.
+The built-in field catalog ships as `protocols/builtin_fields.json`; the compiled table inside the app is the fallback when it is missing. Custom fields and changes to shipped fields go in `protocols/input_fields.json` (an entry with `"override": true` replaces a shipped field by id), so an app update can refresh the defaults without losing your changes. Both appear in the Protocol Editor field picker; reload at runtime via **Protocols → Reload Fields**.
 
 ---
 
