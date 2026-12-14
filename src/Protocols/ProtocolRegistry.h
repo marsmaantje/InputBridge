@@ -57,6 +57,10 @@ public:
     // Moves every field of `from` into `to` and removes `from`.
     void MergeCategory(const std::string& from, const std::string& to);
     void RemoveEmptyCategory(const std::string& name);
+    // Order numbers (see FieldOrdering.h). Categories are numbered 1..n in the
+    // order given.
+    void SetFieldOrders(const std::vector<std::pair<std::string, int>>& orders, bool inputCatalog);
+    void SetCategoryOrder(const std::vector<std::string>& names, bool inputCatalog);
     // For undo: the stored (created) categories of both catalogs.
     std::pair<std::vector<FieldCategory>, std::vector<FieldCategory>> GetStoredCategories() const;
     void SetStoredCategories(const std::pair<std::vector<FieldCategory>, std::vector<FieldCategory>>& stored);

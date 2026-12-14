@@ -75,11 +75,6 @@ void AddFieldTo(std::vector<FieldDescriptor>& catalog,
     FieldDescriptor added = fd;
     added.isBuiltIn = false;
     added.isSystem  = false;
-    if (added.order <= 0) {
-        int highest = 0;
-        for (const auto& f : catalog) highest = std::max(highest, f.order);
-        added.order = highest + 1;
-    }
     catalog.push_back(std::move(added));
 }
 
@@ -152,7 +147,7 @@ void ProtocolRegistry::SaveFieldCatalog() {
             if (fd.isBuiltIn) {
                 const FieldDescriptor* def = FieldCatalogJson::FindById(defaults, fd.id);
                 if (!def || FieldCatalogJson::SameAsDefault(fd, *def)) continue;
-                arr.push_back(FieldCatalogJson::SerializeField(fd, true));
+                arr.push_back(FieldCatalogJson::SerializeOverride(fd, *def));
             } else {
                 if (FieldCatalogJson::Contains(otherCatalog, fd.id)) continue;
                 arr.push_back(FieldCatalogJson::SerializeField(fd, false));
@@ -231,6 +226,18 @@ void ProtocolRegistry::SetStoredCategories(
     const std::pair<std::vector<FieldCategory>, std::vector<FieldCategory>>& stored) {
     m_outputCategories = stored.first;
     m_inputCategories  = stored.second;
+    SaveFieldCatalog();
+}
+
+void ProtocolRegistry::SetFieldOrders(const std::vector<std::pair<std::string, int>>& orders, bool inputCatalog) {
+    auto& catalog = inputCatalog ? m_inputFields : m_outputFields;
+    for (const auto& [id, order] : orders)
+        if (auto* fd = FieldCatalogJson::FindById(catalog, id)) fd->order = order;
+    SaveFieldCatalog();
+}
+
+void ProtocolRegistry::SetCategoryOrder(const std::vector<std::string>& names, bool inputCatalog) {
+    CategoryCatalog::SetOrder(inputCatalog ? m_inputCategories : m_outputCategories, names);
     SaveFieldCatalog();
 }
 
@@ -366,6 +373,7 @@ bool ProtocolRegistry::ExportDefinition(const std::string& id, const std::string
         fj["fieldId"] = f.fieldId;
         fj["oscPath"] = f.oscPath;
         fj["wsKey"]   = f.wsKey;
+        if (f.order > 0) fj["order"] = f.order;
         fj["enabled"] = f.enabled;
 
         // Embed inline field definition for any field that is not a built-in.
@@ -433,6 +441,7 @@ std::string ProtocolRegistry::ImportDefinition(const std::string& path) {
                 f.fieldId = fj.value("fieldId", "");
                 f.oscPath = fj.value("oscPath",  "");
                 f.wsKey   = fj.value("wsKey",    "");
+                f.order   = fj.value("order",    0);
                 f.enabled = fj.value("enabled",  true);
                 if (f.fieldId.empty())
                     continue;
@@ -540,6 +549,7 @@ void ProtocolRegistry::SaveDefinition(const ProtocolDefinition& def) {
         fj["fieldId"] = f.fieldId;
         fj["oscPath"] = f.oscPath;
         fj["wsKey"]   = f.wsKey;
+        if (f.order > 0) fj["order"] = f.order;
         fj["enabled"] = f.enabled;
 
         // Embed inline field definition for non-built-in fields so that the
@@ -837,6 +847,7 @@ void ProtocolRegistry::LoadDefinitionFiles() {
                     f.fieldId = fj.value("fieldId", "");
                     f.oscPath = fj.value("oscPath",  "");
                     f.wsKey   = fj.value("wsKey",    "");
+                    f.order   = fj.value("order",    0);
                     f.enabled = fj.value("enabled",  true);
                     if (f.fieldId.empty())
                         continue;

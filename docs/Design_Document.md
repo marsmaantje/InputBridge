@@ -111,7 +111,7 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | 3. Haptic command reference | 3 | M | Code complete; Output pane reference seen by the reporter, its height fix and the Protocols editor line not yet seen |
 | 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Complete; Diagnostics page and side by side view (16) confirmed by the reporter |
 | 5. Constant outputs | 11 | M | Code complete and tested; `Constant Outputs` section in the Input pane not yet seen in the running app |
-| 6. Editable field and category catalog | 5, 6, 7, 8 | L | 6a code complete and tested; reset to defaults and editing a shipped field confirmed by the reporter, the missing-field row not yet seen; 6b code complete and tested, not yet seen in the running app; 6c coded (see 4n), not yet built in full or seen; 6d and 6e not started |
+| 6. Editable field and category catalog | 5, 6, 7, 8 | L | 6a code complete and tested; reset to defaults and editing a shipped field confirmed by the reporter, the missing-field row not yet seen; 6b code complete and tested, not yet seen in the running app; 6c coded (see 4n), not yet built in full or seen; 6d coded (see 4o), not yet built in full or seen; 6e not started |
 | 7. Undo and redo everywhere | 17 | M | Not started |
 | 8. Application icon | 4 | M | Not started |
 | 9. Portable controller mappings | 12, 19 | M to L | Not started |
@@ -228,7 +228,8 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 - Stage 6a: reset to defaults and editing a shipped field (through an `input_fields.json` override) confirmed in the running app by the reporter on 14 December. Still to see: the `[system]` and `(override)` row tags and a missing-field definition. The editor's Edit button now creates overrides too (stage 6b).
 - Stage 6b: the new Edit button layout on every row, the type-change confirmation and the haptic Create/Edit path in the running app (see 4m).
 - Stage 5 fixes and stage 6c (see 4n): full build, `ctest` and on-screen check.
-- Stages 6d to 10: not started.
+- Stage 6d (see 4o): full build, `ctest` and on-screen check.
+- Stages 6e to 10: not started.
 
 ### 4k. Stage 5, constant outputs (14 December 2026)
 
@@ -275,6 +276,15 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 - Editor: `Create Category`; empty categories are listed as "(empty)"; names are unique without regard to case; Delete Category moves the fields to a chosen category instead of deleting them; Rename, Delete with a move, and Merge go through the undo manager. Removing an empty category and creating one have no undo (stage 7).
 - The hidden flag and order are stored but not used by the editor yet. The Create Field modal already had the category list.
 - Tests: `tests/test_category_catalog.cpp`; one constant-output case updated for the mix fix. Built with g++ and SDL headers only: 564 pass; `test_backup_manager` and `test_preferences` were not linked.
+
+### 4o. Stage 6d, ordering (14 December 2026)
+
+- `Protocols/FieldOrdering.h`: numbered items first by number, ties and unnumbered items by label ignoring case. Shipped fields already carry numbers (6a), so their default order is unchanged; new custom fields get no number. Categories without a number sort by name.
+- Editor: up and down arrows per field (the category is renumbered 1..n), `A-Z`, `Category up`/`Category down`, and an optional `Show order numbers` box. Moves are disabled while filtering and have no undo (stage 7). Moving a category stores all categories of that catalog, so one that later empties stays listed.
+- Overrides now store only the values that differ from the shipped field.
+- Question 6: catalog order is the default and a definition entry may carry its own `order` (within the category). That override has no editor control; it is read from the definition JSON.
+- The Input pane, combos, preview and sending use the same list (`GetEnabledFields`), now sorted by category and field order rather than the order in the definition.
+- Tests: `tests/test_field_ordering.cpp`, 6 cases; 570 pass with g++ and SDL headers only (`test_backup_manager` and `test_preferences` not linked).
 
 ## 5. Recommended stages
 
@@ -448,11 +458,11 @@ Feedback 7, 5, 6 and 8. This is the largest change and touches the stored format
 
 6d. Ordering (8), M.
 
-- [ ] Add an optional `order` number to fields and categories. When it is absent, fields sort by label, case insensitive, instead of the current catalog order (categories already sort by name).
-- [ ] Editor: an "A-Z" button per category and drag reordering (or up and down buttons if drag is awkward in the tree). Show the number in an optional column so it can be typed.
-- [ ] Decide where the order lives: in the catalog (one order everywhere) or in each protocol definition (the Input pane already follows definition order). Recommended: catalog order is the default, a definition may override it (question 6).
-- [ ] The Input pane tables, the field picker and the preview all use the same sorted list.
-- [ ] **(test)** Sort by label and by `order`, ties, absent values, a definition override.
+- [x] Add an optional `order` number to fields and categories. When it is absent, fields sort by label, case insensitive, instead of the current catalog order (categories already sort by name).
+- [x] Editor: an "A-Z" button per category and drag reordering (or up and down buttons if drag is awkward in the tree). Show the number in an optional column so it can be typed.
+- [x] Decide where the order lives: in the catalog (one order everywhere) or in each protocol definition (the Input pane already follows definition order). Recommended: catalog order is the default, a definition may override it (question 6).
+- [x] The Input pane tables, the field picker and the preview all use the same sorted list.
+- [x] **(test)** Sort by label and by `order`, ties, absent values, a definition override.
 
 6e. Docs and templates.
 

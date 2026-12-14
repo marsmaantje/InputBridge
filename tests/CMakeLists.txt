@@ -274,6 +274,12 @@ target_include_directories(test_network_debug PRIVATE ${IB_SRC} ${IB_JSON})
 target_link_libraries(test_network_debug PRIVATE GTest::gtest_main Threads::Threads)
 gtest_discover_tests(test_network_debug)
 
+# test_field_ordering ----------------------------------------------------------
+add_executable(test_field_ordering test_field_ordering.cpp)
+target_include_directories(test_field_ordering PRIVATE ${IB_SRC} ${IB_JSON})
+target_link_libraries(test_field_ordering PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_field_ordering)
+
 # test_category_catalog --------------------------------------------------------
 add_executable(test_category_catalog test_category_catalog.cpp)
 target_include_directories(test_category_catalog PRIVATE ${IB_SRC} ${IB_JSON})

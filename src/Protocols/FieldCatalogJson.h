@@ -70,6 +70,19 @@ inline nlohmann::json SerializeField(const FieldDescriptor& fd, bool asOverride)
     return item;
 }
 
+// An override that states only what differs from the shipped field, so an app
+// update can still change everything else.
+inline nlohmann::json SerializeOverride(const FieldDescriptor& fd, const FieldDescriptor& def) {
+    nlohmann::json item = {{"id", fd.id}, {"override", true}};
+    if (fd.label != def.label)                   item["label"]    = fd.label;
+    if (fd.category != def.category)             item["category"] = fd.category;
+    if (fd.type != def.type)                     item["type"]     = fd.type == FieldType::DigitalButton ? "digital" : "analog";
+    if (fd.defaultOscPath != def.defaultOscPath) item["oscPath"]  = fd.defaultOscPath;
+    if (fd.defaultWsKey != def.defaultWsKey)     item["wsKey"]    = fd.defaultWsKey;
+    if (fd.order != def.order)                   item["order"]    = fd.order;
+    return item;
+}
+
 // Reads one override entry on top of the shipped field it replaces. Only the
 // keys present in `item` are applied, so an override states what changed and
 // keeps every other shipped value. A system field keeps its type.
@@ -93,6 +106,7 @@ inline FieldDescriptor ParseOverride(const nlohmann::json& item, const FieldDesc
 // built-in and system flags are never taken from the editor.
 inline FieldDescriptor MergeEdit(const FieldDescriptor& existing, const FieldDescriptor& edited) {
     FieldDescriptor updated = edited;
+    if (edited.order <= 0) updated.order = existing.order; // the editor modal has no order box
     if (existing.isBuiltIn) updated.id = existing.id;
     updated.isBuiltIn = existing.isBuiltIn;
     updated.isSystem  = existing.isSystem;

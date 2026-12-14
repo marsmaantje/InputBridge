@@ -17,6 +17,7 @@
 #include <memory>
 #include <string>
 #include <unordered_set>
+#include "FieldOrdering.h"
 #include <vector>
 #include <filesystem>
 #include <fstream>
@@ -1172,6 +1173,15 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
     auto& registry = ProtocolRegistry::GetInstance();
     const std::vector<std::string> categories = registry.GetCategoryNames(isInputCatalog);
 
+    static bool showOrderNumbers = false;
+    ImGui::Checkbox("Show order numbers", &showOrderNumbers);
+    ImGui::SetItemTooltip("Lower numbers come first. 0 sorts by name, after the numbered ones.");
+    const bool filtering = filter && filter[0];
+
+    // Order changes are applied after the loop, not while it reads the catalog.
+    std::vector<std::pair<std::string, int>> newOrders;
+    std::vector<std::string> newCategoryOrder;
+
     // Draw categorized fields
     bool fieldDeleted = false;
     for (const auto& category : categories) {
@@ -1202,8 +1212,47 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
         }
 
         if (ImGui::TreeNode(category.c_str())) {
-            for (const auto& fd : catalog) {
-                if (fd.category != category || !MatchesFilter(fd, filter)) {
+            std::vector<const FieldDescriptor*> sorted;
+            for (const auto& fd : catalog)
+                if (fd.category == category) sorted.push_back(&fd);
+            std::stable_sort(sorted.begin(), sorted.end(), [](const FieldDescriptor* a, const FieldDescriptor* b) {
+                return FieldOrdering::Before(a->order, a->label, b->order, b->label);
+            });
+            const auto visible = [&](const FieldDescriptor* f) {
+                return std::find(def.excludedFieldIds.begin(), def.excludedFieldIds.end(), f->id) ==
+                       def.excludedFieldIds.end();
+            };
+
+            // Moving rows while some are filtered out would be confusing.
+            ImGui::BeginDisabled(filtering);
+            if (ImGui::SmallButton("A-Z")) {
+                auto byName = sorted;
+                std::stable_sort(byName.begin(), byName.end(), [](const FieldDescriptor* a, const FieldDescriptor* b) {
+                    return FieldOrdering::Before(0, a->label, 0, b->label);
+                });
+                for (size_t i = 0; i < byName.size(); ++i)
+                    newOrders.emplace_back(byName[i]->id, static_cast<int>(i) + 1);
+            }
+            ImGui::SetItemTooltip("Number the fields of this category by name.");
+
+            const size_t at = std::find(categories.begin(), categories.end(), category) - categories.begin();
+            const auto moveCategory = [&](size_t other) {
+                newCategoryOrder = categories;
+                std::swap(newCategoryOrder[at], newCategoryOrder[other]);
+            };
+            ImGui::SameLine();
+            ImGui::BeginDisabled(at == 0);
+            if (ImGui::SmallButton("Category up")) moveCategory(at - 1);
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(at + 1 >= categories.size());
+            if (ImGui::SmallButton("Category down")) moveCategory(at + 1);
+            ImGui::EndDisabled();
+            ImGui::EndDisabled();
+
+            for (size_t row = 0; row < sorted.size(); ++row) {
+                const FieldDescriptor& fd = *sorted[row];
+                if (!MatchesFilter(fd, filter)) {
                     continue;
                 }
                 // Skip fields hidden for this specific protocol.
@@ -1217,6 +1266,33 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                 bool isEnabled = (pf != nullptr && pf->enabled);
 
                 ImGui::PushID(fd.id.c_str());
+
+                // Swap with the nearest visible row above or below, then
+                // number the whole category 1..n.
+                const auto moveRow = [&](int step) {
+                    for (int other = static_cast<int>(row) + step;
+                         other >= 0 && other < static_cast<int>(sorted.size()); other += step) {
+                        if (!visible(sorted[other])) continue;
+                        auto moved = sorted;
+                        std::swap(moved[row], moved[other]);
+                        for (size_t i = 0; i < moved.size(); ++i)
+                            newOrders.emplace_back(moved[i]->id, static_cast<int>(i) + 1);
+                        return;
+                    }
+                };
+                ImGui::BeginDisabled(filtering);
+                if (ImGui::ArrowButton("##up", ImGuiDir_Up)) moveRow(-1);
+                ImGui::SameLine();
+                if (ImGui::ArrowButton("##down", ImGuiDir_Down)) moveRow(1);
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                if (showOrderNumbers) {
+                    int order = fd.order;
+                    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 3.f);
+                    ImGui::InputInt("##order", &order, 0, 0);
+                    if (ImGui::IsItemDeactivatedAfterEdit()) newOrders.emplace_back(fd.id, std::max(order, 0));
+                    ImGui::SameLine();
+                }
 
                 // Enable/disable checkbox
                 if (ImGui::Checkbox("##enabled", &isEnabled)) {
@@ -1481,6 +1557,10 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
             ImGui::TreePop();
         }
     }
+
+    // A deleted row leaves the pointers above stale, so skip in that frame.
+    if (!fieldDeleted && !newOrders.empty()) registry.SetFieldOrders(newOrders, isInputCatalog);
+    if (!newCategoryOrder.empty()) registry.SetCategoryOrder(newCategoryOrder, isInputCatalog);
 
     // Entries that refer to a field this build does not ship. The definition
     // keeps them (older builds dropped them silently); the editor shows what

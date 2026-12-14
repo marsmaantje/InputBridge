@@ -28,6 +28,7 @@ struct ProtocolField {
     std::string oscPath;   // OSC: the actual address to use (may differ from default)
     std::string wsKey;     // WebSocket: JSON key to use
     bool        enabled = true;
+    int         order = 0; // overrides the catalog order in this definition; 0 = none
 
     // Optional inline field definition - present only for fields that are not
     // in the built-in catalog.  When set, ImportDefinition auto-registers them
