@@ -1,10 +1,10 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.14.0-alpha · revision 20 (stage 6a, built-in catalog as data, coded, see 4l; stage 5, constant outputs, coded and tested, see 4k; MIDI send and receive noted as a potential future feature; new feedback item 16, side by side send and receive view on Diagnostics, added and coded; Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 14 December 2026 (stages 1 to 5 coded; stage 6a coded and tested, see 4l; Linux build and `ctest` run, Windows and macOS not built; what is missing to completion: section 4a)
+Design document · app version 0.14.0-alpha · revision 24 (stage 6b, editing shipped fields, coded and tested on 14 December: 627 of 627 tests pass; stage 6a partly confirmed by the reporter on 14 December: 622 of 622 tests passed then, reset to defaults and editing a shipped field work; feedback item 17, undo and redo everywhere, added as stage 7 for 0.14.0; stage 6a, built-in catalog as data, coded, see 4l; stage 5, constant outputs, coded and tested, see 4k; MIDI send and receive noted as a potential future feature; new feedback item 16, side by side send and receive view on Diagnostics, added and coded; Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 14 December 2026 (stages 1 to 5 coded; stage 6a coded, tested and confirmed by the reporter for reset to defaults and editing shipped fields, see 4l; stage 6b coded and tested, see 4m; feedback 17 scheduled as stage 7; Linux build and `ctest` run, Windows and macOS not built; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
-InputBridge reads joystick, gamepad, steering wheel and flight stick input, streams it over OSC and WebSocket, and accepts haptic commands back. This document turns the user feedback received on 0.13.0 (twelve numbered items, 1a to 12, plus the later requests numbered 13 to 16) into stages with tasks for the 0.14.0 release, says what the source shows for each item, and gives the recommended order. It follows the layout of the Sledge2Resonite design documents.
+InputBridge reads joystick, gamepad, steering wheel and flight stick input, streams it over OSC and WebSocket, and accepts haptic commands back. This document turns the user feedback received on 0.13.0 (twelve numbered items, 1a to 12, plus the later requests numbered 13 to 17) into stages with tasks for the 0.14.0 release, says what the source shows for each item, and gives the recommended order. It follows the layout of the Sledge2Resonite design documents.
 
 **Goals**
 
@@ -55,7 +55,7 @@ The parts of the app that the feedback touches:
 | 2b | Device Input dropdown shows only `B0`, no PS X icon | The dropdown (`DrawButtonInputCombo`) uses `ButtonDisplayName`, which handles only SpaceMouse names and otherwise returns `"Button N"`. It never calls `InputLabelProvider`. Clarified by the reporter: an input must be showable as an SDL name, a mapping name or an icon, switchable, with the tooltip showing the other two (stage 2). The Devices pane has only a two-way switch today (`show_named_inputs`: icons or numbered) | 2 |
 | 2c | The two together are worse | Same cause: the name the user sees in the list cannot be matched to the icon or number in the Devices pane | 2 |
 | 3 | Rumble path and command syntax only in the source | Table `kHapticFields` in `OSCServer.cpp` is the only complete list. The two READMEs partly disagree with it (3.3). No part of the UI shows a path or an argument list for the receive side | 3 |
-| 4 | An icon for the executable | No `.ico`, `.icns` or `.rc` in the repository. Linux builds write a generated placeholder SVG (the letters "IB" on grey) from `CMakeLists.txt`. `resources/inputbridge.desktop` says `Icon=inputbridge` while the generated one says `org.inputbridge.InputBridge` | 7 |
+| 4 | An icon for the executable | No `.ico`, `.icns` or `.rc` in the repository. Linux builds write a generated placeholder SVG (the letters "IB" on grey) from `CMakeLists.txt`. `resources/inputbridge.desktop` says `Icon=inputbridge` while the generated one says `org.inputbridge.InputBridge` | 8 |
 | 5 | An "Edit Field" button in Protocols | An `Edit` button already exists, but only for custom fields (`!fd.isBuiltIn`), small, after the `X` button. Built-in fields cannot be edited. Whether the reporter looked at a built-in field is question 3 | 6 |
 | 6 | A "Create Category" button | Rename, Delete, Merge and Hide/Show Category buttons exist. A category exists only as a string on a field (the editor builds its list from the fields), so an empty category cannot exist and there is nothing to create | 6 |
 | 7 | Move away from hardcoded fields like `btn_weapon_main` | About 100 `addOut` and `addIn` calls in `ProtocolRegistry::LoadBuiltinCatalog`. External `input_fields.json` adds fields but cannot change or remove built-ins | 6 |
@@ -63,11 +63,12 @@ The parts of the app that the feedback touches:
 | 9 | Channel mix range cannot go from 0 to -1; workaround: negative weights | The custom range code forces min <= max after every drag (`InputMapperUI.cpp`, the block after `##rangeMax`). `ApplyOutputRange` itself is linear and would accept min > max. The preset `-1..0` maps raw -1 to -1 and raw +1 to 0, which is not "0 to -1" | 1 |
 | 10 | A number cannot be typed into weights | Confirmed by the reporter: the weight sliders on the Input page show no edit pen button, and not all elements on that page respect the column wrap. In the code the weight slider is `UI::SliderFloat` with width `-FLT_MIN` in a 120 pixel column; the pen button of `EditableSlider` is drawn after it with `SameLine`, so it falls outside the column and is clipped. The same pattern (full-width widget plus a `SameLine` item) is the likely cause of the other overflowing elements. Ctrl+Click still works but is not discoverable. Typed values are also clamped to the slider range (-2 to 2) | 1 |
 | 11 | A constant value without a button press | The original wording was "whether an arbitrary number or just a simple ConnectionEstablished bool"; both examples come from the feedback, not from the app (see question 5). No source for one. Analog fields with no bound input are skipped; button overrides need a device (`instance_id != 0`); digital fields come only from button or analog-to-digital mappings | 5 |
-| 12 | Shareable controller mappings (for example `Resonite_PS4.json` for a team): "I suspect the `device_guid` field will break this process if someone else tries to load this mapping, is this true?" | **Yes, in part.** A profile stores the SDL joystick GUID of the device in every binding (`device_guid` in sources, haptic targets, button mappings, digital mappings, analog-to-digital and channel mix sources). On load and on every device connect, `MappingProfileStore::HandleDeviceConnectionChange` looks each GUID up among the connected devices (`guidMap`) and sets the runtime `instance_id`; no match gives `instance_id` 0, which the runtime treats as unbound. Nothing crashes and no warning is shown, the mapping simply does nothing. Details in 3.4 | 8 |
+| 12 | Shareable controller mappings (for example `Resonite_PS4.json` for a team): "I suspect the `device_guid` field will break this process if someone else tries to load this mapping, is this true?" | **Yes, in part.** A profile stores the SDL joystick GUID of the device in every binding (`device_guid` in sources, haptic targets, button mappings, digital mappings, analog-to-digital and channel mix sources). On load and on every device connect, `MappingProfileStore::HandleDeviceConnectionChange` looks each GUID up among the connected devices (`guidMap`) and sets the runtime `instance_id`; no match gives `instance_id` 0, which the runtime treats as unbound. Nothing crashes and no warning is shown, the mapping simply does nothing. Details in 3.4 | 9 |
 | 13 | New request: an OSC and WebSocket debug tab that shows all sent and received messages, grouped by client IP and path with only the values updating, and received messages colour coded by whether they are known | Nothing like it exists. The nearest things are the `Debug Log` page (text lines, no grouping) and the `Recv:` lines in the OSC log. Sent messages are built in `OSCServer` and `WebSocketServer` and are not recorded anywhere; received messages carry their sender (`lo_message_get_source` for OSC). "Known" can be decided from data the app already has: the haptic table (`kHapticFields`) and the field paths and WebSocket keys of the active protocol definitions. This request contains 1a, so both are planned as one tab in stage 4 | 4 |
 | 14 | New request: the Virtual Devices section of the Devices pane should be collapsed by default unless it contains devices | `SidebarLayout.cpp` drew the header with `ImGuiTreeNodeFlags_DefaultOpen`, so it was always open at start, with the add form and "No virtual devices active." taking space | 2 |
 | 15 | New report: the D-Pad and hat icons no longer use the outline variant, with the highlighted version when a direction is chosen | The Kenney fonts ship, for every controller family, `<family>_dpad_none` (outline pad, nothing highlighted) and `<family>_dpad_<direction>_outline` (outline pad with that direction highlighted), next to the solid `<family>_dpad_<direction>`. The label code used the outline set only for the Wii font (since commit `f4c1539`); Xbox, PlayStation, Switch and Steam Deck/Controller D-Pad buttons and hats used the solid glyphs, and an idle hat on those families showed the generic joystick glyph. Rendering the Wii glyphs confirmed which is which | 2 |
 | 16 | New request: the Diagnostics page should have a toggle to switch to a side by side view for send and receive | `DiagnosticsPanel::Draw` shows four tabs (OSC send, OSC receive, WebSocket send, WebSocket receive) and `DrawView` draws one of them at a time, so what is sent and what is received cannot be seen together | 4 |
+| 17 | New request: undo and redo everywhere, not only in the Protocols editor | `UndoRedoManager` (`src/Core/UndoRedo.h`, Command pattern, 50 entries) is wired only into `ProtocolEditorWindow`: toolbar Undo/Redo, `Ctrl+Z`, `Ctrl+Y` and `Ctrl+Shift+Z`, with commands pushed for hiding a field from a protocol, deleting a field, and deleting, renaming or merging a category. Creating, editing or deleting a field, creating or deleting a protocol, and every edit in the Input and Output panes bypass it. One static manager is shared by all definitions, so a history can cross between protocols | 7 |
 
 ### 3.2 Order inside a stage
 
@@ -108,10 +109,11 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | 3. Haptic command reference | 3 | M | Code complete; Output pane reference seen by the reporter, its height fix and the Protocols editor line not yet seen |
 | 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Complete; feedback 16 (side by side view) coded, not yet seen in the running app; Diagnostics page confirmed working by the reporter |
 | 5. Constant outputs | 11 | M | Code complete and tested; `Constant Outputs` section in the Input pane not yet seen in the running app |
-| 6. Editable field and category catalog | 5, 6, 7, 8 | L | 6a code complete and tested (shipped `builtin_fields.json`, overrides, system fields, missing-field rows); 6b to 6e not started |
-| 7. Application icon | 4 | M | Not started |
-| 8. Portable controller mappings | 12 | M to L | Not started |
-| 9. Quality gates and release | all | S | Not started |
+| 6. Editable field and category catalog | 5, 6, 7, 8 | L | 6a code complete and tested; reset to defaults and editing a shipped field confirmed by the reporter, the missing-field row not yet seen; 6b code complete and tested, not yet seen in the running app; 6c to 6e not started |
+| 7. Undo and redo everywhere | 17 | M | Not started |
+| 8. Application icon | 4 | M | Not started |
+| 9. Portable controller mappings | 12 | M to L | Not started |
+| 10. Quality gates and release | all | S | Not started |
 
 ### 4b. Stage 1 work done so far (12 December 2026)
 
@@ -222,8 +224,9 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 - On-screen check of narrow widths and UI scales (stage 1), the command reference height and the Protocols editor argument line (stage 3).
 - Feedback 16, the side by side toggle on Diagnostics (stage 4): coded and syntax checked; on-screen check outstanding.
 - Stage 5: the `Constant Outputs` section at narrow widths, and both System sources against a running OSC and WebSocket server (see 4k).
-- Stage 6a: the `[system]`, `(override)` and `Restore default` row controls in the Protocols editor, and a missing-field definition, seen in the running app (see 4l). Overrides can only be created by hand until 6b exposes Edit on shipped rows.
-- Stages 6b to 9: not started.
+- Stage 6a: reset to defaults and editing a shipped field (through an `input_fields.json` override) confirmed in the running app by the reporter on 14 December. Still to see: the `[system]` and `(override)` row tags and a missing-field definition. The editor's Edit button now creates overrides too (stage 6b).
+- Stage 6b: the new Edit button layout on every row, the type-change confirmation and the haptic Create/Edit path in the running app (see 4m).
+- Stages 6c to 10: not started.
 
 ### 4k. Stage 5, constant outputs (14 December 2026)
 
@@ -249,8 +252,19 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 - Registry: `RestoreFieldDefault(id)` and `IsFieldOverridden(id)` added. `UpdateOutputField` keeps a shipped field's id and a system field's type; `DeleteOutputField` refuses built-ins and system fields. The editor row shows `[system]`, `(override)` and a `Restore default` button when an override exists.
 - Missing fields: a definition entry whose id is not in the catalog is no longer auto-registered as a generic custom field. It is kept, logged, and shown under `Missing fields` with a one-click `Remove`, so a removed or renamed field is visible instead of silently invented.
 - Tests: 13 cases added to `tests/test_protocol_data.cpp`: shipped file equals the compiled table field by field, unique ids across both catalogs, sequential order, the system-flag split against `HapticFieldTable` ids, parse/serialise round trip, partial overrides inheriting the shipped values, and the override rules (unknown id rejected, custom field rejected, system type protected). Full Linux build; 622 of 622 `ctest` tests pass.
-- Decisions: the shipped file is read from the install directory instead of being copied into the writable protocols directory, so an app update refreshes the defaults and user changes stay in `input_fields.json`. 6b still owns the visible Edit action on shipped rows; until then an override can only be created by writing the entry by hand.
-- Not checked: the new editor tags, the `Restore default` button and a missing-field row in the running app.
+- Decisions: the shipped file is read from the install directory instead of being copied into the writable protocols directory, so an app update refreshes the defaults and user changes stay in `input_fields.json`. At 6a an override still had to be written by hand; 6b added the visible Edit action on shipped rows (see 4m).
+- Checked by the reporter on 14 December: the full suite passes (622 of 622), and reset to defaults and editing a shipped field work in the running app. Still not seen: the `[system]` and `(override)` row tags and a missing-field row.
+
+### 4m. Stage 6b, Edit Field on every row (14 December 2026)
+
+- Editor rows (`ProtocolEditorWindow.cpp`): `Edit` is a normal labelled button before delete on every field row, shipped or custom; `Duplicate` stays next to it. Clicking Edit on a shipped field opens the same Create/Edit modal. Its type combo is disabled for system fields, with a tooltip.
+- Catalog routing: the modal saves through `ApplyFieldEdit`, which picks the output or haptic catalog (`UpdateInputField`/`AddInputField` added beside the output versions) and takes a backup first. A shipped field is stored as an override by id; custom fields still add or update in place. `FieldCatalogJson::MergeEdit` keeps a shipped field's id and a system field's type, and takes the built-in/system flags from the catalog, not the editor.
+- Type change: if a protocol definition or a mapping profile refers to the field, Update Field opens a confirmation listing both (`CollectFieldUsages` over `ProtocolRegistry::GetDefinitions` and the new engine-free `Mappers/InputMapping/FieldUsage.h`, which scans `mappings`, `button_mappings`, `digital_mappings`, `analog_to_digital_mappings`, `channel_mixes`, `constant_mappings` and `digital_toggle_states` in every profile file). With no references the change applies directly. The id never changes, so existing references keep resolving; the warning asks to re-check ranges, modes and thresholds.
+- Haptic catalog fixes found on the way: `+ Create Field` and Duplicate in the Input Fields picker now target the haptic catalog (`s_cfIsInput`), the modal saves through `UpdateInputField`/`AddInputField` instead of always writing the output catalog, and deleting a custom haptic field uses the new `DeleteInputField` (undo re-adds it to the same catalog).
+- `protocols/README.md` now says that Edit on a shipped row stores an override; hand-written override entries still work the same way.
+- Tests: 5 cases added to `tests/test_protocol_data.cpp`: `MergeEdit` keeps a shipped id and a system type, takes the edited type for a custom field, an edited override survives serialisation/reload and equals the shipped default after restore, every profile section is detected, and the directory scan sorts profiles, ignores unrelated ones and skips malformed JSON. Full Linux build; 627 of 627 `ctest` tests pass.
+- Undo for create/edit is left to stage 7 (it covers every edit in one place); 6b keeps the backup before each save.
+- Not checked: the new button layout and the type-change confirmation in the running app.
 
 ## 5. Recommended stages
 
@@ -402,17 +416,17 @@ Feedback 7, 5, 6 and 8. This is the largest change and touches the stored format
 
 - [x] (14 December: `protocols/builtin_fields.json`, compiled fallback in `Protocols/BuiltinFieldCatalog.h`, `order` on every entry; a test compares the file and the table; see 4l) Export the 100 or so built-in entries of `LoadBuiltinCatalog` to a shipped file, `protocols/builtin_fields.json`, in the same schema as `input_fields.json` (id, label, category, type, `oscPath`, `wsKey`) plus a new `order` value. A test keeps the file and the old table identical during the move.
 - [x] (section-by-section fallback: a missing or truncated section keeps the compiled list) Load the shipped file at start; if it is missing or invalid, fall back to the compiled table so the app never starts with an empty catalog.
-- [x] (14 December: `"override": true` entries; `RestoreFieldDefault`/`IsFieldOverridden`, `Restore default` row button; edit UI arrives with 6b; see 4l) User changes to a shipped field are stored in the user catalog as an override by id, not by editing the shipped file, so an update of the app can add new defaults without losing changes. A "Restore default" action removes the override.
+- [x] (14 December: `"override": true` entries; `RestoreFieldDefault`/`IsFieldOverridden`, `Restore default` row button; edit UI added in 6b; reset to defaults and editing a shipped field confirmed by the reporter on 14 December; see 4l) User changes to a shipped field are stored in the user catalog as an override by id, not by editing the shipped file, so an update of the app can add new defaults without losing changes. A "Restore default" action removes the override.
 - [x] (14 December: `isSystem` on `FieldDescriptor`; the 26 ids in `HapticFieldTable`, `rumble_left` and `rumble_right` are not; the registry keeps the id and type and refuses deletion; see 4l) Split the fields that are bound to code from the rest. The haptic receive fields (`haptic_*`, `xbox_trigger`, `ds_trigger_*`, `rumble_*`) are dispatched by id from the stage 3 table and keep a "system" flag: path and key stay editable, id, type and deletion do not. Output side fields such as `btn_weapon_main` carry no code binding and become ordinary data. Before this, search the source for any code that switches on a literal field id (battery and touch fields are the likely ones) and list them as system fields too.
 - [x] (14 December: `UpdateOutputField` keeps a shipped id; the shipped file and the compiled table are the reference; see 4l) Stable ids: ids of shipped fields never change, because protocol definitions and mapping profiles refer to them (the repository's definitions use `btn_weapon_main` already).
 - [x] (14 December: unknown ids without an inline definition are kept and shown under `Missing fields` with `Remove`; see 4l) Migration: a definition that refers to an id that no longer exists keeps the entry and shows it as "missing field" with a one click remove, instead of dropping it silently.
 
 6b. Edit Field (5), S.
 
-- [ ] Make `Edit` visible and consistent: a labelled button on every field row, not a small button that follows the delete button and only exists for custom fields.
-- [ ] With 6a, editing a shipped field creates an override (label, category, type, default path, default key). A type change on a field that mappings already use asks for confirmation and lists the mappings it would break.
-- [ ] Keep Duplicate; reuse the Create Field modal and its undo and backup handling.
-- [ ] **(test)** Edit keeps the id, updates references, survives save and reload, and "Restore default" returns the shipped values.
+- [x] (14 December: normal labelled `Edit` button before delete on every row, `Duplicate` beside it; see 4m) Make `Edit` visible and consistent: a labelled button on every field row, not a small button that follows the delete button and only exists for custom fields.
+- [x] (14 December: shipped fields write overrides through `ApplyFieldEdit`/`MergeEdit`; a type change that definitions or mapping profiles use opens a confirmation listing them; system types are locked; see 4m) With 6a, editing a shipped field creates an override (label, category, type, default path, default key). A type change on a field that mappings already use asks for confirmation and lists the mappings it would break.
+- [x] (14 December: Duplicate kept; the Input Fields picker now creates and edits in the haptic catalog; a backup is taken before each save; undo for create/edit moves to stage 7; see 4m) Keep Duplicate; reuse the Create Field modal and its undo and backup handling.
+- [x] (14 December: 5 cases in `tests/test_protocol_data.cpp`; see 4m) **(test)** Edit keeps the id, updates references, survives save and reload, and "Restore default" returns the shipped values.
 
 6c. Categories as objects (6), S to M.
 
@@ -434,7 +448,23 @@ Feedback 7, 5, 6 and 8. This is the largest change and touches the stored format
 
 - [ ] Update `protocols/README.md` (the field tables are generated from the shipped file), the five bundled definitions and the four templates.
 
-### Stage 7: application icon (M)
+### Stage 7: undo and redo everywhere (M)
+
+Feedback 17. Part of 0.14.0. One predictable behaviour for every edit: `Ctrl+Z` and `Ctrl+Y` (or `Ctrl+Shift+Z`) undo and redo the last change in whatever pane the user is in.
+
+Today `UndoRedoManager` (`src/Core/UndoRedo.h`) keeps 50 `LambdaCommand`s with a description each. `ProtocolEditorWindow` owns one static manager, with toolbar Undo/Redo, tooltips that name the command, and the shortcuts (including `Cmd` on macOS). Commands are pushed only for hiding a field from a protocol, deleting a field, and deleting, renaming or merging a category. Everything else bypasses it: creating, editing or deleting a field, creating or deleting a protocol, enable toggles and path/key edits, every Input pane edit (sources, channel mixes, weights, ranges, analog-to-digital, constants) and every Output pane edit (haptic targets and arguments). The static manager is shared by all definitions, so a history can cross between protocols.
+
+- [ ] **(test)** Scope history to one document (protocol or profile), or record the document id on each command and refuse a command whose document has since been replaced or deleted. Clear or scope the history when a profile or protocol loads; test that undo cannot touch another document.
+- [ ] **(test)** Group a drag into one entry (push on release, not per frame) with a description such as "Channel mix weight, Throttle" that the tooltip shows; test the grouping rule.
+- [ ] Protocol Editor: bring the remaining actions into the history: create, edit and delete a field (reusing the 6b path), create and delete a protocol, enable toggles, and field path and key edits. Keep `CreateBackupBeforeOperation`, so a backup still exists for anything not undoable.
+- [ ] Input pane: add and remove a mapping, add and remove a channel mix, a weight drag, a range edit, an analog-to-digital mapping and a constant. Store profile values in the command, not references into a `MappingProfile` that is replaced on load; the stage 5 rules in `ConstantOutputs.h` are the model.
+- [ ] Output pane: haptic targets and their arguments.
+- [ ] An undo marks the profile dirty and triggers the same save as the direct edit.
+- [ ] Decide how an undo treats a device binding whose device has been unplugged: restore it unbound and report it, or refuse the command (question 13).
+- [ ] **(test)** Undo/redo round trip per command type; the redo branch clears on a new edit; the stack limit is honoured.
+- [ ] Shortcuts identical to the current editor in every pane, `Cmd` on macOS included, with a tooltip on each Undo/Redo button naming the command.
+
+### Stage 8: application icon (M)
 
 Feedback 4. Needs art; the code work is packaging.
 
@@ -446,7 +476,7 @@ Feedback 4. Needs art; the code work is packaging.
 - [ ] Check the AppImage and Flatpak builds in `.github/workflows/build.yml` pick the icon up.
 - [ ] A build check in CI that fails if the icon files are missing.
 
-### Stage 8: portable controller mappings (M to L)
+### Stage 9: portable controller mappings (M to L)
 
 Feedback 12. A mapping such as `Resonite_PS4.json` should work for a whole team without editing GUIDs. Answer to the reporter's question: the suspicion is right (3.4). Design goals: a shared mapping binds to "a PS4 controller" instead of "the exact device that made it", a mismatch is reported instead of silent, and a user can re-point a mapping in one step.
 
@@ -486,7 +516,7 @@ Tasks:
 - [ ] Docs: a "Sharing a mapping" section in the README and the wiki, including what to tell a team: same model, same connection type, how to read the device report.
 - [ ] **(test)** GUID parser (USB and Bluetooth DualSense, Xbox, a Wii suffix GUID, a malformed string). **(test)** Ladder order and the three outcomes. **(test)** Two identical pads. **(test)** `Re-point device` changes every place and nothing else. **(test)** Old profile loads unchanged; export then import round trip; portable file loads and binds on a different GUID with the same vendor and product id. Starting points: `test_protocol_data.cpp` and the profile tests.
 
-### Stage 9: quality gates and release (S)
+### Stage 10: quality gates and release (S)
 
 - [ ] All new rules have tests (the **(test)** items above); `ctest` passes with `-DBUILD_TESTS=ON` on the platforms the workflow builds.
 - [ ] Profile and protocol compatibility: load a 0.13.0 profile, protocol set and `input_fields.json` with the new build, save, and load again with 0.13.0 where the format allows it (additive fields are ignored by the old build).
@@ -496,7 +526,7 @@ Tasks:
 
 ### Later: portrait and narrow layouts
 
-Reported after testing stages 1 and 2: most of the UI struggles in a portrait or very narrow window. Not part of stages 1 to 9. To plan separately:
+Reported after testing stages 1 and 2: most of the UI struggles in a portrait or very narrow window. Not part of stages 1 to 10. To plan separately:
 
 - [ ] Collect which panes break first (Input pane tables, Devices grid, Output targets table, the new Command reference table) at portrait sizes and at the smallest and largest UI scale.
 - [ ] Decide a minimum supported width, and whether wide tables scroll horizontally or collapse into stacked rows.
@@ -509,9 +539,10 @@ Reported after testing stages 1 and 2: most of the UI struggles in a portrait or
 2. Stage 3 (docs and the shared table), which stage 4 (the known check) and stage 6a reuse.
 3. Stage 4, then stage 5 (stage 5 needs the preview to be useful).
 4. Stage 6 in substages 6a to 6e; 6b and 6c can ship ahead of 6a as long as they only touch custom fields.
-5. Stage 7 can run in parallel at any point, it only needs the art.
-6. Stage 8 can start after stage 1, since it is mostly separate code (profile store and device matching); its UI part reuses the stage 2 naming for device labels. It answers a question a team is already asking, so consider it early.
-7. Stage 9 at the end of each release, not only once.
+5. Stage 7 (undo and redo) after stage 5, alongside stage 6; 6b and stage 9 reuse it for their edits.
+6. Stage 8 can run in parallel at any point, it only needs the art.
+7. Stage 9 can start after stage 1, since it is mostly separate code (profile store and device matching); its UI part reuses the stage 2 naming for device labels. It answers a question a team is already asking, so consider it early.
+8. Stage 10 at the end of each release, not only once.
 
 ## 6. Open questions
 
@@ -528,6 +559,7 @@ Reported after testing stages 1 and 2: most of the UI struggles in a portrait or
 
 11. **Portable mappings (12).** Which setups does the team use (operating systems, controller models, USB or Bluetooth, two identical pads)? Should "portable" match by model (vendor and product id) only, or also by controller family (any PS4 or PS5 pad)? Should export drop host and port? Does the same pad report the same button numbers on the other setups (needs a test on real hardware)?
 12. **Side by side view (16).** Assumed: send and receive of one transport sit next to each other, with `OSC` and `WebSocket` as tabs. To confirm with the reporter, Narrow windows are decided: the panes stack.
+13. **Undo scope (17).** Should one history span the whole app or one per pane, and should it survive switching profiles and protocols? A switch replaces the document being edited, so either the history is cleared or every command has to carry the document id and refuse to apply to another.
 
 ## 7. Known limitations
 
@@ -536,8 +568,8 @@ Reported after testing stages 1 and 2: most of the UI struggles in a portrait or
 - The Network Debug tab (stage 4) shows what the app sent and what reached it, not what the other side received or sent: UDP packets lost on the way are not visible, a sender behind a NAT or relay appears as the relay, and "sent" means handed to the socket.
 - Reordering and renaming fields (stage 6) never rewrites a field id. A user who wants a different id has to create a new field and remap.
 - A constant (stage 5) is sent only while a profile and a protocol that contain it are active; it cannot make an output exist for a protocol that does not list the field.
-- Icon artwork (stage 7) is not a coding task and can hold the stage.
-- Portable mappings (stage 8) cannot make different drivers number the same button the same way. Matching by model or family is a convenience with a warning, not a guarantee, and a mapping made for one controller still has to be tried on the others.
+- Icon artwork (stage 8) is not a coding task and can hold the stage.
+- Portable mappings (stage 9) cannot make different drivers number the same button the same way. Matching by model or family is a convenience with a warning, not a guarantee, and a mapping made for one controller still has to be tried on the others.
 
 ## 8. Testing approach
 

@@ -88,6 +88,18 @@ inline FieldDescriptor ParseOverride(const nlohmann::json& item, const FieldDesc
     return fd;
 }
 
+// Applies a descriptor edited in the field modal onto an existing catalog
+// entry. A shipped field keeps its id; a system field keeps its type; the
+// built-in and system flags are never taken from the editor.
+inline FieldDescriptor MergeEdit(const FieldDescriptor& existing, const FieldDescriptor& edited) {
+    FieldDescriptor updated = edited;
+    if (existing.isBuiltIn) updated.id = existing.id;
+    updated.isBuiltIn = existing.isBuiltIn;
+    updated.isSystem  = existing.isSystem;
+    if (existing.isSystem) updated.type = existing.type;
+    return updated;
+}
+
 // Everything a user can change on a shipped field. The id is the key, and the
 // system flag is not part of the comparison, so a default field is never
 // written back as its own override.

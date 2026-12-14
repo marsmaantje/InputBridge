@@ -69,8 +69,11 @@ Supported `type` values: `"analog"` (float), `"digital"` (bool / 0|1).
 
 ### Changing a shipped field
 
-Add an entry with the same `id` and `"override": true`. Only the values you
-want to change need to be present; the rest come from the shipped catalog.
+In the Protocol Editor press **Edit** on the row and change what you need; the
+change is saved in `input_fields.json` as an override by id. The same entry
+can be written by hand: use the same `id` and `"override": true`. Only the
+values you want to change need to be present; the rest come from the shipped
+catalog.
 
 ```json
 {

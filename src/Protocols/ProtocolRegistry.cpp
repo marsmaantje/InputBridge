@@ -63,36 +63,55 @@ void ProtocolRegistry::ReloadFieldCatalog() {
     LoadFieldCatalog();
 }
 
-void ProtocolRegistry::AddOutputField(const FieldDescriptor& fd) {
+namespace {
+
+void AddFieldTo(std::vector<FieldDescriptor>& catalog,
+                const std::vector<FieldDescriptor>& otherCatalog,
+                const FieldDescriptor& fd) {
     if (fd.id.empty()) return;
-    if (FieldCatalogJson::Contains(m_outputFields, fd.id) ||
-        FieldCatalogJson::Contains(m_inputFields, fd.id)) return; // Already exists
+    if (FieldCatalogJson::Contains(catalog, fd.id) ||
+        FieldCatalogJson::Contains(otherCatalog, fd.id)) return; // Already exists
 
     FieldDescriptor added = fd;
     added.isBuiltIn = false;
     added.isSystem  = false;
     if (added.order <= 0) {
         int highest = 0;
-        for (const auto& f : m_outputFields) highest = std::max(highest, f.order);
+        for (const auto& f : catalog) highest = std::max(highest, f.order);
         added.order = highest + 1;
     }
-    m_outputFields.push_back(std::move(added));
-    SaveFieldCatalog();
+    catalog.push_back(std::move(added));
+}
+
+bool UpdateFieldIn(std::vector<FieldDescriptor>& catalog,
+                   const std::string& originalId,
+                   const FieldDescriptor& fd) {
+    FieldDescriptor* existing = FieldCatalogJson::FindById(catalog, originalId);
+    if (!existing) return false;
+    *existing = FieldCatalogJson::MergeEdit(*existing, fd);
+    return true;
+}
+
+} // namespace
+
+void ProtocolRegistry::AddOutputField(const FieldDescriptor& fd) {
+    const size_t before = m_outputFields.size();
+    AddFieldTo(m_outputFields, m_inputFields, fd);
+    if (m_outputFields.size() != before) SaveFieldCatalog();
+}
+
+void ProtocolRegistry::AddInputField(const FieldDescriptor& fd) {
+    const size_t before = m_inputFields.size();
+    AddFieldTo(m_inputFields, m_outputFields, fd);
+    if (m_inputFields.size() != before) SaveFieldCatalog();
 }
 
 void ProtocolRegistry::UpdateOutputField(const std::string& originalId, const FieldDescriptor& fd) {
-    FieldDescriptor* existing = FieldCatalogJson::FindById(m_outputFields, originalId);
-    if (!existing) return;
+    if (UpdateFieldIn(m_outputFields, originalId, fd)) SaveFieldCatalog();
+}
 
-    FieldDescriptor updated = fd;
-    // A shipped field keeps its id; a system field also keeps its type.
-    if (existing->isBuiltIn) updated.id = existing->id;
-    updated.isBuiltIn = existing->isBuiltIn;
-    updated.isSystem  = existing->isSystem;
-    if (existing->isSystem) updated.type = existing->type;
-
-    *existing = std::move(updated);
-    SaveFieldCatalog();
+void ProtocolRegistry::UpdateInputField(const std::string& originalId, const FieldDescriptor& fd) {
+    if (UpdateFieldIn(m_inputFields, originalId, fd)) SaveFieldCatalog();
 }
 
 void ProtocolRegistry::DeleteOutputField(const std::string& id) {
@@ -102,6 +121,17 @@ void ProtocolRegistry::DeleteOutputField(const std::string& id) {
                              });
     if (it != m_outputFields.end()) {
         m_outputFields.erase(it, m_outputFields.end());
+        SaveFieldCatalog();
+    }
+}
+
+void ProtocolRegistry::DeleteInputField(const std::string& id) {
+    auto it = std::remove_if(m_inputFields.begin(), m_inputFields.end(),
+                             [&](const FieldDescriptor& fd) {
+                                 return fd.id == id && !fd.isBuiltIn && !fd.isSystem;
+                             });
+    if (it != m_inputFields.end()) {
+        m_inputFields.erase(it, m_inputFields.end());
         SaveFieldCatalog();
     }
 }

@@ -3,6 +3,7 @@
 #include "Protocols/BuiltinFieldCatalog.h"
 #include "Protocols/FieldCatalogJson.h"
 #include "Devices/VirtualDeviceManager.h"
+#include "Mappers/InputMapping/FieldUsage.h"
 
 #include <nlohmann/json.hpp>
 
@@ -465,4 +466,155 @@ TEST(FieldCatalogJson, ApplyOverrideRejectsUnknownAndCustomIds) {
     custom.label = "Renamed";
     EXPECT_FALSE(FieldCatalogJson::ApplyOverride(fields, custom));
     EXPECT_EQ(FieldCatalogJson::FindById(fields, "my_custom_axis")->label, "My axis");
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Edit Field (stage 6b)
+// ═════════════════════════════════════════════════════════════════════════════
+
+TEST(FieldCatalogJson, MergeEditKeepsShippedIdAndFixedParts) {
+    const FieldDescriptor def = *FieldCatalogJson::FindById(
+        BuiltinFieldCatalog::InputFields(), "haptic_rumble");
+
+    FieldDescriptor edited = def;
+    edited.id             = "some_other_id"; // the editor never gets to change it
+    edited.label          = "Rumble (mine)";
+    edited.category       = "My haptics";
+    edited.type           = (def.type == FieldType::DigitalButton)
+                            ? FieldType::AnalogAxis : FieldType::DigitalButton;
+    edited.defaultOscPath = "/haptic/mine";
+    edited.defaultWsKey   = "mine";
+    edited.isBuiltIn      = false; // attribute comes from the catalog
+    edited.isSystem       = false;
+
+    const FieldDescriptor merged = FieldCatalogJson::MergeEdit(def, edited);
+    EXPECT_EQ(merged.id, def.id);
+    EXPECT_EQ(merged.label, "Rumble (mine)");
+    EXPECT_EQ(merged.category, "My haptics");
+    EXPECT_EQ(merged.defaultOscPath, "/haptic/mine");
+    EXPECT_EQ(merged.defaultWsKey, "mine");
+    EXPECT_EQ(merged.type, def.type); // system field: type is fixed
+    EXPECT_TRUE(merged.isBuiltIn);
+    EXPECT_TRUE(merged.isSystem);
+}
+
+TEST(FieldCatalogJson, MergeEditOnACustomFieldTakesTheEditedType) {
+    FieldDescriptor existing;
+    existing.id = "my_axis";
+    existing.label = "My axis";
+    existing.type = FieldType::AnalogAxis;
+
+    FieldDescriptor edited = existing;
+    edited.type = FieldType::DigitalButton;
+    edited.label = "My button";
+
+    const FieldDescriptor merged = FieldCatalogJson::MergeEdit(existing, edited);
+    EXPECT_EQ(merged.id, "my_axis");
+    EXPECT_EQ(merged.label, "My button");
+    EXPECT_EQ(merged.type, FieldType::DigitalButton);
+    EXPECT_FALSE(merged.isBuiltIn);
+    EXPECT_FALSE(merged.isSystem);
+}
+
+TEST(FieldCatalogJson, EditedShippedFieldRoundTripsAndRestoresTheDefault) {
+    std::vector<FieldDescriptor> fields = BuiltinFieldCatalog::BuildOutputFields();
+    const FieldDescriptor def = *FieldCatalogJson::FindById(fields, "axis_steering");
+
+    FieldDescriptor edited = def;
+    edited.label          = "Steering angle";
+    edited.category       = "Chassis";
+    edited.defaultOscPath = "/input/steer";
+    edited.defaultWsKey   = "steer";
+
+    const FieldDescriptor merged = FieldCatalogJson::MergeEdit(def, edited);
+    const nlohmann::json saved = FieldCatalogJson::SerializeField(merged, true);
+    ASSERT_TRUE(saved.contains("override"));
+    EXPECT_EQ(saved["id"], "axis_steering");
+
+    // Save and reload: parse the override on top of the shipped field.
+    const FieldDescriptor parsed = FieldCatalogJson::ParseOverride(saved, def);
+    ASSERT_TRUE(FieldCatalogJson::ApplyOverride(fields, parsed));
+
+    const FieldDescriptor* after = FieldCatalogJson::FindById(fields, "axis_steering");
+    ASSERT_NE(after, nullptr);
+    EXPECT_EQ(after->label, "Steering angle");
+    EXPECT_EQ(after->category, "Chassis");
+    EXPECT_EQ(after->defaultOscPath, "/input/steer");
+    EXPECT_EQ(after->defaultWsKey, "steer");
+    EXPECT_TRUE(after->isBuiltIn);
+    EXPECT_FALSE(FieldCatalogJson::SameAsDefault(*after, def));
+
+    // "Restore default" puts the shipped values back.
+    *FieldCatalogJson::FindById(fields, "axis_steering") = def;
+    EXPECT_TRUE(FieldCatalogJson::SameAsDefault(
+        *FieldCatalogJson::FindById(fields, "axis_steering"), def));
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// Field usage (stage 6b type-change warning)
+// ═════════════════════════════════════════════════════════════════════════════
+
+TEST(FieldUsage, SectionsInProfileFindsEveryReferenceKind) {
+    const nlohmann::json profile = {
+        {"name", "Test"},
+        {"mappings", {{"steer", {{"axis", 0}}}}},
+        {"button_mappings",           {{{"target_output_name", "steer"}}}},
+        {"digital_mappings",          {{{"target_field_id", "steer"}}}},
+        {"analog_to_digital_mappings", {{{"target_field_id", "steer"}}}},
+        {"channel_mixes",             {{{"target_field_id", "steer"}}}},
+        {"constant_mappings",         {{{"target_field_id", "steer"}}}},
+        {"digital_toggle_states",     {{"steer", true}}},
+    };
+
+    const auto sections = InputMapping::FieldUsage::SectionsInProfile(profile, "steer");
+    ASSERT_EQ(sections.size(), 7u);
+    EXPECT_EQ(sections[0], "axis source");
+    EXPECT_EQ(sections[1], "button mapping");
+    EXPECT_EQ(sections[2], "digital mapping");
+    EXPECT_EQ(sections[3], "analog-to-digital mapping");
+    EXPECT_EQ(sections[4], "channel mix");
+    EXPECT_EQ(sections[5], "constant");
+    EXPECT_EQ(sections[6], "toggle state");
+
+    EXPECT_TRUE(InputMapping::FieldUsage::SectionsInProfile(profile, "other").empty());
+    EXPECT_TRUE(InputMapping::FieldUsage::SectionsInProfile(nlohmann::json::array(), "steer").empty());
+}
+
+TEST(FieldUsage, ScanMappingDirectoryFindsProfilesAndSkipsBrokenFiles) {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "inputbridge_field_usage_test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir);
+
+    auto write = [&](const char* name, const nlohmann::json& body) {
+        std::ofstream out(dir / name);
+        out << body.dump();
+    };
+
+    write("b_profile.json", {
+        {"name", "Bravo"},
+        {"digital_mappings", {{{"target_field_id", "btn_horn"}}}},
+    });
+    write("a_profile.json", {
+        {"name", "Alpha"},
+        {"mappings", {{"btn_horn", {{"axis", 0}}}}},
+    });
+    write("unrelated.json", {{"name", "Unrelated"}});
+    write("broken.json", {{"not", "a profile"}});
+    {
+        std::ofstream out(dir / "malformed.json");
+        out << "{ this is not json";
+    }
+
+    const auto usages = InputMapping::FieldUsage::ScanMappingDirectory(dir, "btn_horn");
+    ASSERT_EQ(usages.size(), 2u);
+    EXPECT_EQ(usages[0].profileName, "Alpha");
+    EXPECT_EQ(usages[1].profileName, "Bravo");
+    ASSERT_EQ(usages[0].sections.size(), 1u);
+    EXPECT_EQ(usages[0].sections[0], "axis source");
+    ASSERT_EQ(usages[1].sections.size(), 1u);
+    EXPECT_EQ(usages[1].sections[0], "digital mapping");
+
+    fs::remove_all(dir, ec);
 }

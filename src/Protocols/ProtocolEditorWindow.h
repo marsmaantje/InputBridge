@@ -72,6 +72,7 @@ private:
     static void DrawInputFieldPicker();
     static void DrawFieldTable(ProtocolDefinition& def,
                                const std::vector<FieldDescriptor>& catalog,
+                               bool isInputCatalog,
                                bool isOsc,
                                const char* filter,
                                bool& pendingSave);
@@ -81,6 +82,7 @@ private:
     static void DrawDeleteProtocolModal();
     static void DrawDuplicateProtocolModal();
     static void DrawCreateFieldModal();
+    static void DrawFieldTypeChangeModal();
     static void DrawExportProtocolModal();
     static void DrawImportProtocolModal();
     static void DrawRenameCategoryModal();
@@ -98,9 +100,18 @@ private:
     static std::vector<std::string> GetAllCategories();
     static void CreateBackupBeforeOperation(const std::string& operationName);
     static bool ValidateAndImportProtocol(const std::string& filePath);
+    // Applies an edited descriptor to the catalog (adds a custom field or
+    // stores an override for a shipped one) and persists the catalog.
+    static void ApplyFieldEdit(const std::string& originalId,
+                               const FieldDescriptor& fd,
+                               bool editing,
+                               bool isInputCatalog);
+    // Protocol definitions and mapping profiles that refer to `fieldId`, as
+    // lines for the type-change warning.
+    static std::vector<std::string> CollectFieldUsages(const std::string& fieldId);
 
     // -- Undo/Redo command executors ------------------------------------------
-    static void ExecuteDeleteField(const FieldDescriptor& fieldToDelete, std::vector<RemovedProtocolField>&& removedFields);
+    static void ExecuteDeleteField(const FieldDescriptor& fieldToDelete, std::vector<RemovedProtocolField>&& removedFields, bool isInputCatalog);
     static void ExecuteDeleteCategory(const std::string& categoryName);
     static void ExecuteRenameCategory(const std::string& oldName, const std::string& newName);
     static void ExecuteMergeCategories(const std::string& sourceCategory, const std::string& targetCategory);
@@ -153,6 +164,17 @@ private:
     static inline bool  s_cfWsManuallyModified  = false;
     // Duplicate - set before opening the modal to pre-fill from an existing field
     static inline bool  s_cfIsDuplicate = false;
+    // Catalog side and fixed parts of the field being edited.
+    static inline bool  s_cfIsInput = false;          // modal works on the haptic catalog
+    static inline bool  s_cfEditingIsSystem = false;  // type is dispatched by id
+    static inline int   s_cfOriginalType = 0;         // type when the edit opened
+    // Type-change confirmation, drawn while the edit modal stays open.
+    static inline bool  s_showFieldTypeChangeModal = false;
+    static inline bool  s_closeCreateFieldModal = false;
+    static inline FieldDescriptor s_pendingField;
+    static inline std::string s_pendingEditingId;
+    static inline bool  s_pendingIsInput = false;
+    static inline std::vector<std::string> s_pendingTypeUsages;
 
     // Rename category modal state
     static inline bool  s_showRenameCatModal = false;

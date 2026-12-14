@@ -38,8 +38,11 @@ public:
     void ReloadFieldCatalog(); // re-read input_fields.json without touching definitions
 
     void AddOutputField(const FieldDescriptor& fd);
+    void AddInputField(const FieldDescriptor& fd);
     void UpdateOutputField(const std::string& originalId, const FieldDescriptor& fd);
+    void UpdateInputField(const std::string& originalId, const FieldDescriptor& fd);
     void DeleteOutputField(const std::string& id);
+    void DeleteInputField(const std::string& id);
     void SaveFieldCatalog();
 
     // Restores a shipped field to its built-in values (removes the user
