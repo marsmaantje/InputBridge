@@ -91,6 +91,12 @@ inline bool HasConstant(const MappingProfile& profile, std::string_view fieldId)
 }
 
 // -- Device-driven inputs (the constant's shadowing set) ---------------------
+inline bool MixHasConnectedSource(const ChannelMix& mix) {
+    for (const auto& s : mix.sources)
+        if (s.source.instance_id != 0) return true;
+    return false;
+}
+
 // These mirror HasAnalogFieldSource/HasDigitalFieldSource in
 // OutputRuntimeUpdater.cpp without the constant check.
 
@@ -100,7 +106,7 @@ inline bool HasBoundAnalogInput(const MappingProfile& profile, const std::string
     for (const auto& bm : profile.buttonMappings)
         if (bm.instance_id != 0 && bm.target_output_name == fieldId) return true;
     for (const auto& mix : profile.channelMixes)
-        if (!mix.sources.empty() && mix.target_field_id == fieldId) return true;
+        if (mix.target_field_id == fieldId && MixHasConnectedSource(mix)) return true;
     return false;
 }
 

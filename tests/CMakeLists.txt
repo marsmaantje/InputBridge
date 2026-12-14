@@ -273,3 +273,9 @@ add_executable(test_network_debug
 target_include_directories(test_network_debug PRIVATE ${IB_SRC} ${IB_JSON})
 target_link_libraries(test_network_debug PRIVATE GTest::gtest_main Threads::Threads)
 gtest_discover_tests(test_network_debug)
+
+# test_category_catalog --------------------------------------------------------
+add_executable(test_category_catalog test_category_catalog.cpp)
+target_include_directories(test_category_catalog PRIVATE ${IB_SRC} ${IB_JSON})
+target_link_libraries(test_category_catalog PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_category_catalog)

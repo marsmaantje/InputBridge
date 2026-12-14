@@ -2,6 +2,7 @@
 
 #include <string>
 #include <atomic>
+#include <functional>
 
 #if ENABLE_WEBSOCKETS
 #include <App.h>
@@ -31,6 +32,8 @@ class WebSocketServer {
 
     void Start(int port);
     void Stop();
+    // Called just before a running server stops, while it can still send.
+    void SetStoppingHook(std::function<void()> hook) { m_stoppingHook = std::move(hook); }
     // Block until the uWS event-loop thread has fully exited.  Must be called
     // after Stop() and before destroying any objects the thread's callbacks
     // reference (e.g. OutputMapper).
@@ -135,6 +138,7 @@ class WebSocketServer {
 #endif
 
   private:
+    std::function<void()> m_stoppingHook;
 #if ENABLE_WEBSOCKETS
     WebSocketServer();
     ~WebSocketServer();

@@ -106,12 +106,12 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 
 | Stage | Feedback | Size | Status |
 | --- | --- | --- | --- |
-| 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | Code complete. Pen button, Ctrl+Click hint, range tooltip and save/load confirmed by the reporter; narrow widths and UI scales still to check |
+| 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | Code complete. Pen button, Ctrl+Click hint, range tooltip, save/load and typing a weight confirmed by the reporter; narrow widths and UI scales still to check |
 | 2. Input display styles, icons and tooltips, Devices pane | 2a, 2b, 2c, 14 | M | Complete; input names and icons confirmed correct by the reporter |
 | 3. Haptic command reference | 3 | M | Code complete; Output pane reference seen by the reporter, its height fix and the Protocols editor line not yet seen |
-| 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Complete; feedback 16 (side by side view) coded, not yet seen in the running app; Diagnostics page confirmed working by the reporter |
+| 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Complete; Diagnostics page and side by side view (16) confirmed by the reporter |
 | 5. Constant outputs | 11 | M | Code complete and tested; `Constant Outputs` section in the Input pane not yet seen in the running app |
-| 6. Editable field and category catalog | 5, 6, 7, 8 | L | 6a code complete and tested; reset to defaults and editing a shipped field confirmed by the reporter, the missing-field row not yet seen; 6b code complete and tested, not yet seen in the running app; 6c to 6e not started |
+| 6. Editable field and category catalog | 5, 6, 7, 8 | L | 6a code complete and tested; reset to defaults and editing a shipped field confirmed by the reporter, the missing-field row not yet seen; 6b code complete and tested, not yet seen in the running app; 6c coded (see 4n), not yet built in full or seen; 6d and 6e not started |
 | 7. Undo and redo everywhere | 17 | M | Not started |
 | 8. Application icon | 4 | M | Not started |
 | 9. Portable controller mappings | 12, 19 | M to L | Not started |
@@ -224,11 +224,11 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 ### 4a. Remaining work to completion (14 December 2026)
 
 - On-screen check of narrow widths and UI scales (stage 1), the command reference height and the Protocols editor argument line (stage 3).
-- Feedback 16, the side by side toggle on Diagnostics (stage 4): coded and syntax checked; on-screen check outstanding.
 - Stage 5: the `Constant Outputs` section at narrow widths, and both System sources against a running OSC and WebSocket server (see 4k).
 - Stage 6a: reset to defaults and editing a shipped field (through an `input_fields.json` override) confirmed in the running app by the reporter on 14 December. Still to see: the `[system]` and `(override)` row tags and a missing-field definition. The editor's Edit button now creates overrides too (stage 6b).
 - Stage 6b: the new Edit button layout on every row, the type-change confirmation and the haptic Create/Edit path in the running app (see 4m).
-- Stages 6c to 10: not started.
+- Stage 5 fixes and stage 6c (see 4n): full build, `ctest` and on-screen check.
+- Stages 6d to 10: not started.
 
 ### 4k. Stage 5, constant outputs (14 December 2026)
 
@@ -267,6 +267,14 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 - Tests: 5 cases added to `tests/test_protocol_data.cpp`: `MergeEdit` keeps a shipped id and a system type, takes the edited type for a custom field, an edited override survives serialisation/reload and equals the shipped default after restore, every profile section is detected, and the directory scan sorts profiles, ignores unrelated ones and skips malformed JSON. Full Linux build; 627 of 627 `ctest` tests pass.
 - Undo for create/edit is left to stage 7 (it covers every edit in one place); 6b keeps the backup before each save.
 - Not checked: the new button layout and the type-change confirmation in the running app.
+
+### 4n. Stage 5 fixes and stage 6c, categories as objects (14 December 2026)
+
+- Stage 5: each server now sends off for "Server running" constants to its own clients just before it stops (stop, app exit, restart). A channel mix with no connected source no longer overwrites a constant.
+- `Protocols/CategoryCatalog.h` (new, engine-free). Only created categories are stored (`output_categories`, `input_categories` in `input_fields.json`); the others still come from the fields, so app updates keep changing shipped ones.
+- Editor: `Create Category`; empty categories are listed as "(empty)"; names are unique without regard to case; Delete Category moves the fields to a chosen category instead of deleting them; Rename, Delete with a move, and Merge go through the undo manager. Removing an empty category and creating one have no undo (stage 7).
+- The hidden flag and order are stored but not used by the editor yet. The Create Field modal already had the category list.
+- Tests: `tests/test_category_catalog.cpp`; one constant-output case updated for the mix fix. Built with g++ and SDL headers only: 564 pass; `test_backup_manager` and `test_preferences` were not linked.
 
 ## 5. Recommended stages
 
@@ -432,11 +440,11 @@ Feedback 7, 5, 6 and 8. This is the largest change and touches the stored format
 
 6c. Categories as objects (6), S to M.
 
-- [ ] Store categories in the catalog (name, order, hidden flag) so an empty category can exist. Existing categories are derived from the fields on first load.
-- [ ] `Create Category` button next to Rename, Delete, Merge and Hide/Show, with a name check (not empty, not a duplicate, case insensitive).
-- [ ] The Create Field modal offers the list of categories (combo) in addition to free text.
-- [ ] Delete Category on a non-empty category asks where its fields go (merge target); the existing Merge dialog is the base.
-- [ ] **(test)** Empty category round trip; duplicate name rejected; delete moves fields.
+- [x] Store categories in the catalog (name, order, hidden flag) so an empty category can exist. Existing categories are derived from the fields on first load.
+- [x] `Create Category` button next to Rename, Delete, Merge and Hide/Show, with a name check (not empty, not a duplicate, case insensitive).
+- [x] The Create Field modal offers the list of categories (combo) in addition to free text.
+- [x] Delete Category on a non-empty category asks where its fields go (merge target); the existing Merge dialog is the base.
+- [x] **(test)** Empty category round trip; duplicate name rejected; delete moves fields.
 
 6d. Ordering (8), M.
 

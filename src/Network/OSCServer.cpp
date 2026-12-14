@@ -452,6 +452,8 @@ void OSCServer::Stop() {
     lo_address address_to_free = nullptr;
     OutputMapper* mapper = nullptr;
 
+    if (m_running && m_stoppingHook) m_stoppingHook(); // before locking: it sends
+
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (!m_running) {

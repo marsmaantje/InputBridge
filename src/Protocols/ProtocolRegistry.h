@@ -1,4 +1,5 @@
 #pragma once
+#include "CategoryCatalog.h"
 #include "ProtocolDefinition.h"
 #include <vector>
 #include <string>
@@ -44,6 +45,21 @@ public:
     void DeleteOutputField(const std::string& id);
     void DeleteInputField(const std::string& id);
     void SaveFieldCatalog();
+
+    // -- Categories -----------------------------------------------------------
+    // Sorted names for one catalog, including empty created categories.
+    std::vector<std::string> GetCategoryNames(bool inputCatalog) const;
+    std::vector<std::string> GetAllCategoryNames() const; // both catalogs
+    // Returns an empty string on success, otherwise the reason.
+    std::string CreateCategory(const std::string& name, bool inputCatalog);
+    // Renames in both catalogs and in each protocol's hidden categories.
+    void RenameCategory(const std::string& from, const std::string& to);
+    // Moves every field of `from` into `to` and removes `from`.
+    void MergeCategory(const std::string& from, const std::string& to);
+    void RemoveEmptyCategory(const std::string& name);
+    // For undo: the stored (created) categories of both catalogs.
+    std::pair<std::vector<FieldCategory>, std::vector<FieldCategory>> GetStoredCategories() const;
+    void SetStoredCategories(const std::pair<std::vector<FieldCategory>, std::vector<FieldCategory>>& stored);
 
     // Restores a shipped field to its built-in values (removes the user
     // override). Returns false when the id is not a built-in field.
@@ -113,6 +129,8 @@ private:
     std::vector<FieldDescriptor> m_inputFields;  // haptic / rumble data the server can receive
     std::vector<FieldDescriptor> m_defaultOutputFields; // built-in values, for overrides
     std::vector<FieldDescriptor> m_defaultInputFields;
+    std::vector<FieldCategory> m_outputCategories; // created by the user
+    std::vector<FieldCategory> m_inputCategories;
     std::vector<ProtocolDefinition> m_definitions;
     std::vector<FieldPreset> m_presets;
 };

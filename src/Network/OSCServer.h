@@ -58,6 +58,8 @@ public:
     // Starts both sending and receiving
     bool Start(const std::string& send_host, int send_port, int recv_port);
     void Stop();
+    // Called just before a running server stops, while it can still send.
+    void SetStoppingHook(std::function<void()> hook) { m_stoppingHook = std::move(hook); }
     // Block until the liblo cleanup thread (spawned by Stop()) has fully
     // exited.  Must be called after Stop() and before destroying any object
     // the liblo callbacks reference (e.g. OutputMapper).
@@ -221,6 +223,7 @@ private:
     bool m_showInvalidMessages = true;  // UI filter: show "Recv:" entries that didn't match a known OSC path
     std::set<std::string> m_clients;
     uint64_t m_lastMessageTime = 0;
+    std::function<void()> m_stoppingHook;
     OutputMapper* m_OutputMapper = nullptr;
     // Preserved across Stop()/Start() cycles so that restarting the server
     // from the UI does not silently disable all haptic effects.

@@ -156,6 +156,9 @@ TEST(ConstantOutputs, ChannelMixShadowsAConstant) {
     mix.target_field_id = "axis_steering";
     mix.sources.push_back({});
     profile.channelMixes.push_back(mix);
+    // Unplugged: the constant stays.
+    EXPECT_FALSE(HasBoundAnalogInput(profile, "axis_steering"));
+    profile.channelMixes[0].sources[0].source.instance_id = 1;
     EXPECT_TRUE(HasBoundAnalogInput(profile, "axis_steering"));
     EXPECT_TRUE(ConstantIsShadowed(profile, "axis_steering"));
 }

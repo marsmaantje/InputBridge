@@ -164,9 +164,74 @@ void ProtocolRegistry::SaveFieldCatalog() {
     writeSection("output_fields", m_outputFields, m_defaultOutputFields, m_inputFields);
     writeSection("input_fields",  m_inputFields,  m_defaultInputFields,  m_outputFields);
 
+    j["output_categories"] = CategoryCatalog::Serialize(m_outputCategories);
+    j["input_categories"]  = CategoryCatalog::Serialize(m_inputCategories);
+
     std::string path = GetProtocolsDir() + "input_fields.json";
     std::ofstream ofs(path);
     if (ofs) ofs << j.dump(4);
+}
+
+std::vector<std::string> ProtocolRegistry::GetCategoryNames(bool inputCatalog) const {
+    return inputCatalog ? CategoryCatalog::Names(m_inputCategories, m_inputFields)
+                        : CategoryCatalog::Names(m_outputCategories, m_outputFields);
+}
+
+std::vector<std::string> ProtocolRegistry::GetAllCategoryNames() const {
+    auto names = GetCategoryNames(false);
+    for (auto& n : GetCategoryNames(true)) names.push_back(std::move(n));
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+    return names;
+}
+
+std::string ProtocolRegistry::CreateCategory(const std::string& name, bool inputCatalog) {
+    std::string error = CategoryCatalog::NameError(name, GetAllCategoryNames());
+    if (!error.empty()) return error;
+    auto& stored = inputCatalog ? m_inputCategories : m_outputCategories;
+    stored.push_back({CategoryCatalog::Trim(name)});
+    SaveFieldCatalog();
+    return "";
+}
+
+void ProtocolRegistry::RenameCategory(const std::string& from, const std::string& to) {
+    CategoryCatalog::MoveFields(m_outputFields, from, to);
+    CategoryCatalog::MoveFields(m_inputFields, from, to);
+    CategoryCatalog::Rename(m_outputCategories, from, to);
+    CategoryCatalog::Rename(m_inputCategories, from, to);
+    for (auto& def : m_definitions) {
+        if (std::find(def.excludedCategories.begin(), def.excludedCategories.end(), from) ==
+            def.excludedCategories.end())
+            continue;
+        std::replace(def.excludedCategories.begin(), def.excludedCategories.end(), from, to);
+        SaveDefinition(def);
+    }
+    SaveFieldCatalog();
+}
+
+void ProtocolRegistry::MergeCategory(const std::string& from, const std::string& to) {
+    CategoryCatalog::MoveFields(m_outputFields, from, to);
+    CategoryCatalog::MoveFields(m_inputFields, from, to);
+    CategoryCatalog::Remove(m_outputCategories, from);
+    CategoryCatalog::Remove(m_inputCategories, from);
+    SaveFieldCatalog();
+}
+
+void ProtocolRegistry::RemoveEmptyCategory(const std::string& name) {
+    CategoryCatalog::Remove(m_outputCategories, name);
+    CategoryCatalog::Remove(m_inputCategories, name);
+    SaveFieldCatalog();
+}
+
+std::pair<std::vector<FieldCategory>, std::vector<FieldCategory>> ProtocolRegistry::GetStoredCategories() const {
+    return {m_outputCategories, m_inputCategories};
+}
+
+void ProtocolRegistry::SetStoredCategories(
+    const std::pair<std::vector<FieldCategory>, std::vector<FieldCategory>>& stored) {
+    m_outputCategories = stored.first;
+    m_inputCategories  = stored.second;
+    SaveFieldCatalog();
 }
 
 bool ProtocolRegistry::RestoreFieldDefault(const std::string& id) {
@@ -611,6 +676,8 @@ void ProtocolRegistry::EnsureDirectories() {
 }
 
 void ProtocolRegistry::LoadFieldCatalog() {
+    m_outputCategories.clear();
+    m_inputCategories.clear();
     std::string path = GetProtocolsDir() + "input_fields.json";
     std::ifstream ifs(path);
     if (!ifs.is_open()) {
@@ -654,6 +721,8 @@ void ProtocolRegistry::LoadFieldCatalog() {
             }
         };
 
+        m_outputCategories = CategoryCatalog::Parse(j, "output_categories");
+        m_inputCategories  = CategoryCatalog::Parse(j, "input_categories");
         loadSection("output_fields", m_outputFields, m_inputFields);
         loadSection("input_fields",  m_inputFields,  m_outputFields);
     } catch (const std::exception& e) {

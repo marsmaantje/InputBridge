@@ -1,6 +1,8 @@
 #include "InputMapper.h"
 
 #include "InputMapping/MappedFields.h"
+#include "Network/OSCServer.h"
+#include "Network/WebSocketServer.h"
 #include "Protocols/ProtocolDefinition.h"
 #include "UI/InputDisplayStyle.h"
 
@@ -38,9 +40,23 @@ InputMapper::InputMapper(const DeviceManager& dm)
         }
         return lines;
     };
+
+    auto stopping = [this](bool webSocket) {
+        if (const auto* profile = m_Store.CurrentProfile()) m_Updater.SendServerStopping(*profile, webSocket);
+    };
+    OSCServer::GetInstance().SetStoppingHook([stopping] { stopping(false); });
+#ifdef ENABLE_WEBSOCKETS
+    WebSocketServer::GetInstance().SetStoppingHook([stopping] { stopping(true); });
+#endif
 }
 
-InputMapper::~InputMapper() { InputDisplay::MappedFieldsHook() = nullptr; }
+InputMapper::~InputMapper() {
+    InputDisplay::MappedFieldsHook() = nullptr;
+    OSCServer::GetInstance().SetStoppingHook(nullptr);
+#ifdef ENABLE_WEBSOCKETS
+    WebSocketServer::GetInstance().SetStoppingHook(nullptr);
+#endif
+}
 
 bool InputMapper::Update(bool dynamic_rate) {
     auto* profile = m_Store.CurrentProfile();

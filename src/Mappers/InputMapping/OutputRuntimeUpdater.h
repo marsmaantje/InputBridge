@@ -34,6 +34,10 @@ class OutputRuntimeUpdater {
                                   int selectedProtocolView, const DeviceManager& dm,
                                   const std::vector<std::string>& genericOutputs) const;
 
+    // Sends off for "Server running" constants on the server that is about to
+    // stop (`webSocket` picks which one).
+    void SendServerStopping(const MappingProfile& profile, bool webSocket);
+
   private:
     std::map<std::string, float> m_LastOutputValues;
     Uint64 m_LastBroadcastTime = 0;

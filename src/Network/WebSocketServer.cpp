@@ -271,6 +271,8 @@ void WebSocketServer::Start(int port) {
 void WebSocketServer::Stop() {
     OutputMapper* mapper = nullptr;
 
+    if (m_stoppingHook && IsRunning()) m_stoppingHook(); // before locking: it sends
+
     {
         std::lock_guard<std::mutex> lock(m_Impl->mutex);
         m_Impl->restartPending = false;

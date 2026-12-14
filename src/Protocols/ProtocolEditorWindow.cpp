@@ -758,6 +758,7 @@ void ProtocolEditorWindow::DrawContent() {
     DrawImportProtocolModal();
     DrawRenameCategoryModal();
     DrawDeleteCategoryModal();
+    DrawCreateCategoryModal();
     DrawMergeCategoryModal();
     DrawHideCategoryModal();
     DrawSaveTemplateModal();
@@ -1045,6 +1046,12 @@ void ProtocolEditorWindow::DrawOutputFieldPicker() {
         s_cfWsManuallyModified    = false;
     }
 
+    if (WrapButton("Create Category")) {
+        s_showCreateCatModal = true;
+        s_newCatIsInput = false;
+        s_newCatName[0] = '\0';
+    }
+
     if (WrapButton("Rename Category")) {
         s_showRenameCatModal = true;
         s_renCatOldName[0] = '\0';
@@ -1113,6 +1120,12 @@ void ProtocolEditorWindow::DrawInputFieldPicker() {
         s_cfOscManuallyModified   = false;
         s_cfWsManuallyModified    = false;
     }
+    if (WrapButton("Create Category")) {
+        s_showCreateCatModal = true;
+        s_newCatIsInput = true;
+        s_newCatName[0] = '\0';
+    }
+
     if (WrapButton("Rename Category")) {
         s_showRenameCatModal = true;
         s_renCatOldName[0] = '\0';
@@ -1156,14 +1169,8 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                                            const char* filter,
                                            bool& pendingSave) {
     // Group fields by category
-    std::vector<std::string> categories;
     auto& registry = ProtocolRegistry::GetInstance();
-    for (const auto& fd : catalog) {
-        if (std::find(categories.begin(), categories.end(), fd.category) == categories.end()) {
-            categories.push_back(fd.category);
-        }
-    }
-    std::sort(categories.begin(), categories.end());
+    const std::vector<std::string> categories = registry.GetCategoryNames(isInputCatalog);
 
     // Draw categorized fields
     bool fieldDeleted = false;
@@ -1187,7 +1194,11 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
         }
 
         if (matchCount == 0) {
-            continue; // Skip empty categories
+            // Show a category that has no fields at all, unless filtering.
+            const bool empty = std::none_of(catalog.begin(), catalog.end(),
+                                            [&](const FieldDescriptor& f) { return f.category == category; });
+            if (empty && (!filter || !filter[0])) ImGui::TextDisabled("%s (empty)", category.c_str());
+            continue;
         }
 
         if (ImGui::TreeNode(category.c_str())) {
@@ -1675,21 +1686,7 @@ void ProtocolEditorWindow::DrawRenameCategoryModal() {
         CloseModalOnEscape();
         ImGui::Text("Rename a category across all fields");
 
-        // Collect existing categories
-        std::vector<std::string> categories;
-        auto& registry = ProtocolRegistry::GetInstance();
-
-        for (const auto& field : registry.GetOutputFields()) {
-            if (std::find(categories.begin(), categories.end(), field.category) == categories.end()) {
-                categories.push_back(field.category);
-            }
-        }
-        for (const auto& field : registry.GetInputFields()) {
-            if (std::find(categories.begin(), categories.end(), field.category) == categories.end()) {
-                categories.push_back(field.category);
-            }
-        }
-        std::sort(categories.begin(), categories.end());
+        const auto categories = GetAllCategories();
 
         // Category selector
         if (ImGui::BeginCombo("Old Name", s_renCatOldName[0] ? s_renCatOldName : "Select...")) {
@@ -1706,31 +1703,23 @@ void ProtocolEditorWindow::DrawRenameCategoryModal() {
 
         ImGui::Separator();
 
-        bool canRename = (s_renCatOldName[0] != '\0' && s_renCatNewName[0] != '\0');
+        std::string renameError;
+        if (s_renCatOldName[0] && s_renCatNewName[0])
+            renameError = CategoryCatalog::NameError(s_renCatNewName, categories, s_renCatOldName);
+        if (!renameError.empty()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "%s", renameError.c_str());
+        const bool canRename = s_renCatOldName[0] && s_renCatNewName[0] && renameError.empty();
         if (!canRename) {
             ImGui::BeginDisabled();
         }
 
         if (ImGui::Button("Rename", ImVec2(120, 0))) {
-            // Note: const_cast is used here because ProtocolRegistry doesn't provide a non-const accessor
-            auto& outFields = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            for (auto& field : outFields) {
-                if (field.category == s_renCatOldName) {
-                    field.category = s_renCatNewName;
-                }
+            const std::string newName = CategoryCatalog::Trim(s_renCatNewName);
+            if (newName != s_renCatOldName) {
+                CreateBackupBeforeOperation("rename category");
+                ExecuteRenameCategory(s_renCatOldName, newName);
             }
-
-            auto& inFields = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            for (auto& field : inFields) {
-                if (field.category == s_renCatOldName) {
-                    field.category = s_renCatNewName;
-                }
-            }
-
-            registry.SaveFieldCatalog();
             ImGui::CloseCurrentPopup();
         }
-
         if (!canRename) {
             ImGui::EndDisabled();
         }
@@ -1748,93 +1737,81 @@ void ProtocolEditorWindow::DrawDeleteCategoryModal() {
     if (s_showDeleteCatModal) {
         ImGui::OpenPopup("Delete Category##modal");
         s_showDeleteCatModal = false;
+        s_delCatTarget[0] = '\0';
     }
 
     bool open = true;
     if (ImGui::BeginPopupModal("Delete Category##modal", &open, ImGuiWindowFlags_AlwaysAutoResize)) {
         CloseModalOnEscape();
-        ImGui::TextWrapped("Delete a category and all its fields");
-        ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "Warning: This cannot be undone!");
-
-        // Collect existing categories
-        std::vector<std::string> categories;
         auto& registry = ProtocolRegistry::GetInstance();
+        const auto categories = GetAllCategories();
 
-        for (const auto& field : registry.GetOutputFields()) {
-            if (std::find(categories.begin(), categories.end(), field.category) == categories.end()) {
-                categories.push_back(field.category);
-            }
-        }
-        for (const auto& field : registry.GetInputFields()) {
-            if (std::find(categories.begin(), categories.end(), field.category) == categories.end()) {
-                categories.push_back(field.category);
-            }
-        }
-        std::sort(categories.begin(), categories.end());
-
-        // Category selector
         if (ImGui::BeginCombo("Category", s_delCatName[0] ? s_delCatName : "Select...")) {
             for (const auto& category : categories) {
                 if (ImGui::Selectable(category.c_str())) {
-                    std::strncpy(s_delCatName, category.c_str(), sizeof(s_delCatName));
-                    s_delCatName[sizeof(s_delCatName) - 1] = '\0';
+                    std::snprintf(s_delCatName, sizeof(s_delCatName), "%s", category.c_str());
+                    s_delCatTarget[0] = '\0';
                 }
             }
             ImGui::EndCombo();
         }
 
-        // Show field count for selected category
-        if (s_delCatName[0] != '\0') {
-            int fieldCount = 0;
-            for (const auto& field : registry.GetOutputFields()) {
-                if (field.category == s_delCatName) {
-                    fieldCount++;
-                }
+        int fieldCount = 0;
+        for (const auto& f : registry.GetOutputFields()) fieldCount += f.category == s_delCatName;
+        for (const auto& f : registry.GetInputFields())  fieldCount += f.category == s_delCatName;
+
+        if (s_delCatName[0] && fieldCount > 0) {
+            ImGui::Text("Move its %d field(s) to:", fieldCount);
+            if (ImGui::BeginCombo("Target", s_delCatTarget[0] ? s_delCatTarget : "Select...")) {
+                for (const auto& category : categories)
+                    if (category != s_delCatName && ImGui::Selectable(category.c_str()))
+                        std::snprintf(s_delCatTarget, sizeof(s_delCatTarget), "%s", category.c_str());
+                ImGui::EndCombo();
             }
-            for (const auto& field : registry.GetInputFields()) {
-                if (field.category == s_delCatName) {
-                    fieldCount++;
-                }
-            }
-            ImGui::Text("This will delete %d field(s)", fieldCount);
         }
 
         ImGui::Separator();
 
-        bool canDelete = (s_delCatName[0] != '\0');
-        if (!canDelete) {
-            ImGui::BeginDisabled();
-        }
-
+        const bool canDelete = s_delCatName[0] && (fieldCount == 0 || s_delCatTarget[0]);
+        ImGui::BeginDisabled(!canDelete);
         if (ImGui::Button("Delete", ImVec2(120, 0))) {
-            // Delete all fields in this category
-            // Note: const_cast is used here because ProtocolRegistry doesn't provide a non-const accessor
-            auto& outFields = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            outFields.erase(
-                std::remove_if(outFields.begin(), outFields.end(),
-                    [](const FieldDescriptor& fd) { return fd.category == s_delCatName; }),
-                outFields.end()
-            );
-
-            auto& inFields = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            inFields.erase(
-                std::remove_if(inFields.begin(), inFields.end(),
-                    [](const FieldDescriptor& fd) { return fd.category == s_delCatName; }),
-                inFields.end()
-            );
-
-            registry.SaveFieldCatalog();
+            CreateBackupBeforeOperation("delete category");
+            if (fieldCount == 0) registry.RemoveEmptyCategory(s_delCatName);
+            else ExecuteMergeCategories(s_delCatName, s_delCatTarget);
             ImGui::CloseCurrentPopup();
         }
-
-        if (!canDelete) {
-            ImGui::EndDisabled();
-        }
+        ImGui::EndDisabled();
 
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+        if (ImGui::Button("Cancel", ImVec2(120, 0))) ImGui::CloseCurrentPopup();
+
+        ImGui::EndPopup();
+    }
+}
+
+void ProtocolEditorWindow::DrawCreateCategoryModal() {
+    if (s_showCreateCatModal) {
+        ImGui::OpenPopup("Create Category##modal");
+        s_showCreateCatModal = false;
+    }
+
+    bool open = true;
+    if (ImGui::BeginPopupModal("Create Category##modal", &open, ImGuiWindowFlags_AlwaysAutoResize)) {
+        CloseModalOnEscape();
+        auto& registry = ProtocolRegistry::GetInstance();
+        ImGui::InputText("Name", s_newCatName, sizeof(s_newCatName));
+        const std::string error = CategoryCatalog::NameError(s_newCatName, GetAllCategories());
+        if (s_newCatName[0] && !error.empty()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "%s", error.c_str());
+
+        ImGui::Separator();
+        ImGui::BeginDisabled(!error.empty());
+        if (ImGui::Button("Create", ImVec2(120, 0))) {
+            registry.CreateCategory(s_newCatName, s_newCatIsInput);
             ImGui::CloseCurrentPopup();
         }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(120, 0))) ImGui::CloseCurrentPopup();
 
         ImGui::EndPopup();
     }
@@ -1945,14 +1922,7 @@ void ProtocolEditorWindow::DrawCreateFieldModal() {
         if (idChanged) updatePathDefaults();
 
         // -- Category ------------------------------------------------------
-        std::vector<std::string> categories;
-        for (const auto& f : registry.GetOutputFields())
-            if (std::find(categories.begin(), categories.end(), f.category) == categories.end())
-                categories.push_back(f.category);
-        for (const auto& f : registry.GetInputFields())
-            if (std::find(categories.begin(), categories.end(), f.category) == categories.end())
-                categories.push_back(f.category);
-        std::sort(categories.begin(), categories.end());
+        const auto categories = GetAllCategories();
 
         float btnSize  = ImGui::GetFrameHeight();
         ImGui::AlignTextToFramePadding();
@@ -2235,17 +2205,7 @@ void ProtocolEditorWindow::DrawImportProtocolModal() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 std::vector<std::string> ProtocolEditorWindow::GetAllCategories() {
-    std::unordered_set<std::string> categorySet;
-    auto& registry = ProtocolRegistry::GetInstance();
-
-    for (const auto& field : registry.GetOutputFields())
-        categorySet.insert(field.category);
-    for (const auto& field : registry.GetInputFields())
-        categorySet.insert(field.category);
-
-    std::vector<std::string> categories(categorySet.begin(), categorySet.end());
-    std::sort(categories.begin(), categories.end());
-    return categories;
+    return ProtocolRegistry::GetInstance().GetAllCategoryNames();
 }
 
 void ProtocolEditorWindow::CreateBackupBeforeOperation(const std::string& operationName) {
@@ -2382,88 +2342,38 @@ void ProtocolEditorWindow::ExecuteDeleteField(const FieldDescriptor& fieldToDele
     ));
 }
 
-void ProtocolEditorWindow::ExecuteDeleteCategory(const std::string& categoryName) {
-    auto& registry = ProtocolRegistry::GetInstance();
-
-    // Snapshot deleted fields for undo
-    std::vector<FieldDescriptor> deletedOut, deletedIn;
-    for (const auto& f : registry.GetOutputFields())
-        if (f.category == categoryName) deletedOut.push_back(f);
-    for (const auto& f : registry.GetInputFields())
-        if (f.category == categoryName) deletedIn.push_back(f);
-
-    s_undoManager.ExecuteCommand(std::make_unique<LambdaCommand>(
-        "Delete category '" + categoryName + "'",
-        [categoryName, &registry]() {
-            auto& out = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            out.erase(std::remove_if(out.begin(), out.end(),
-                [&](const FieldDescriptor& f){ return f.category == categoryName; }), out.end());
-            auto& in  = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            in.erase(std::remove_if(in.begin(), in.end(),
-                [&](const FieldDescriptor& f){ return f.category == categoryName; }), in.end());
-            registry.SaveFieldCatalog();
-        },
-        [deletedOut, deletedIn, &registry]() {
-            auto& out = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            for (const auto& f : deletedOut) out.push_back(f);
-            auto& in  = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            for (const auto& f : deletedIn)  in.push_back(f);
-            registry.SaveFieldCatalog();
-        }
-    ));
-}
-
 void ProtocolEditorWindow::ExecuteRenameCategory(const std::string& oldName, const std::string& newName) {
     auto& registry = ProtocolRegistry::GetInstance();
 
     s_undoManager.ExecuteCommand(std::make_unique<LambdaCommand>(
         "Rename category '" + oldName + "' to '" + newName + "'",
-        [oldName, newName, &registry]() {
-            auto& out = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            for (auto& f : out) if (f.category == oldName) f.category = newName;
-            auto& in  = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            for (auto& f : in)  if (f.category == oldName) f.category = newName;
-            registry.SaveFieldCatalog();
-        },
-        [oldName, newName, &registry]() {
-            auto& out = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            for (auto& f : out) if (f.category == newName) f.category = oldName;
-            auto& in  = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            for (auto& f : in)  if (f.category == newName) f.category = oldName;
-            registry.SaveFieldCatalog();
-        }
+        [oldName, newName, &registry]() { registry.RenameCategory(oldName, newName); },
+        [oldName, newName, &registry]() { registry.RenameCategory(newName, oldName); }
     ));
 }
 
 void ProtocolEditorWindow::ExecuteMergeCategories(const std::string& srcCat, const std::string& tgtCat) {
     auto& registry = ProtocolRegistry::GetInstance();
 
-    // Snapshot which field IDs were in the source for undo
-    std::vector<std::string> movedOutIds, movedInIds;
+    // Snapshot for undo: the moved fields and the created categories.
+    std::vector<std::string> movedIds;
     for (const auto& f : registry.GetOutputFields())
-        if (f.category == srcCat) movedOutIds.push_back(f.id);
+        if (f.category == srcCat) movedIds.push_back(f.id);
     for (const auto& f : registry.GetInputFields())
-        if (f.category == srcCat) movedInIds.push_back(f.id);
+        if (f.category == srcCat) movedIds.push_back(f.id);
+    const auto stored = registry.GetStoredCategories();
 
     s_undoManager.ExecuteCommand(std::make_unique<LambdaCommand>(
         "Merge '" + srcCat + "' into '" + tgtCat + "'",
-        [srcCat, tgtCat, &registry]() {
-            auto& out = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            for (auto& f : out) if (f.category == srcCat) f.category = tgtCat;
-            auto& in  = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            for (auto& f : in)  if (f.category == srcCat) f.category = tgtCat;
-            registry.SaveFieldCatalog();
-        },
-        [srcCat, tgtCat, movedOutIds, movedInIds, &registry]() {
-            auto& out = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            for (auto& f : out)
-                for (const auto& id : movedOutIds)
-                    if (f.id == id) { f.category = srcCat; break; }
-            auto& in  = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            for (auto& f : in)
-                for (const auto& id : movedInIds)
-                    if (f.id == id) { f.category = srcCat; break; }
-            registry.SaveFieldCatalog();
+        [srcCat, tgtCat, &registry]() { registry.MergeCategory(srcCat, tgtCat); },
+        [srcCat, movedIds, stored, &registry]() {
+            auto restore = [&](const std::vector<FieldDescriptor>& fields) {
+                for (auto& f : const_cast<std::vector<FieldDescriptor>&>(fields))
+                    if (std::find(movedIds.begin(), movedIds.end(), f.id) != movedIds.end()) f.category = srcCat;
+            };
+            restore(registry.GetOutputFields());
+            restore(registry.GetInputFields());
+            registry.SetStoredCategories(stored);
         }
     ));
 }
@@ -2570,11 +2480,7 @@ void ProtocolEditorWindow::DrawHideCategoryModal() {
             bool isOutput = (def.direction == ProtocolDirection::Send);
             const auto& catalog = isOutput ? registry.GetOutputFields()
                                            : registry.GetInputFields();
-            std::vector<std::string> cats;
-            for (const auto& fd : catalog)
-                if (std::find(cats.begin(), cats.end(), fd.category) == cats.end())
-                    cats.push_back(fd.category);
-            std::sort(cats.begin(), cats.end());
+            const std::vector<std::string> cats = registry.GetCategoryNames(!isOutput);
 
             bool changed = false;
             for (const auto& cat : cats) {

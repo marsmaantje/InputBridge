@@ -87,6 +87,7 @@ private:
     static void DrawImportProtocolModal();
     static void DrawRenameCategoryModal();
     static void DrawDeleteCategoryModal();
+    static void DrawCreateCategoryModal();
     static void DrawMergeCategoryModal();
     static void DrawHideCategoryModal();
     static void DrawSaveTemplateModal();
@@ -112,7 +113,6 @@ private:
 
     // -- Undo/Redo command executors ------------------------------------------
     static void ExecuteDeleteField(const FieldDescriptor& fieldToDelete, std::vector<RemovedProtocolField>&& removedFields, bool isInputCatalog);
-    static void ExecuteDeleteCategory(const std::string& categoryName);
     static void ExecuteRenameCategory(const std::string& oldName, const std::string& newName);
     static void ExecuteMergeCategories(const std::string& sourceCategory, const std::string& targetCategory);
 
@@ -184,6 +184,12 @@ private:
     // Delete category modal state
     static inline bool  s_showDeleteCatModal = false;
     static inline char  s_delCatName[64] = "";
+    static inline char  s_delCatTarget[64] = "";
+
+    // Create category modal state
+    static inline bool  s_showCreateCatModal = false;
+    static inline bool  s_newCatIsInput = false;
+    static inline char  s_newCatName[64] = "";
 
     // Merge category modal state
     static inline bool  s_showMergeCatModal = false;

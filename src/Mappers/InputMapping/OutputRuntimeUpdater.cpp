@@ -74,6 +74,8 @@ void ApplyChannelMixes(const MappingProfile& profile, const DeviceManager& dm,
                         std::map<std::string, float>& analogValues) {
     for (const auto& mix : profile.channelMixes) {
         if (mix.target_field_id.empty() || mix.sources.empty()) continue;
+        // An unplugged mix reads 0; leave the constant in place instead.
+        if (HasConstant(profile, mix.target_field_id) && !MixHasConnectedSource(mix)) continue;
         float sum = 0.f;
         for (const auto& ms : mix.sources) sum += ReadInputSourceValue(ms.source, dm) * ms.weight;
         if (mix.clamp_output) sum = std::clamp(sum, -1.f, 1.f);
@@ -492,6 +494,40 @@ void AppendLegacyPreview(std::stringstream& ss, const std::map<std::string, floa
 }
 
 } // namespace
+
+void OutputRuntimeUpdater::SendServerStopping(const MappingProfile& profile, bool webSocket) {
+    auto& osc = OSCServer::GetInstance();
+    const ProtocolDefinition* def = nullptr;
+#ifdef ENABLE_WEBSOCKETS
+    auto& ws = WebSocketServer::GetInstance();
+    def = webSocket ? ProtocolRegistry::GetInstance().FindById(ws.GetOutputDefinitionId())
+                    : ResolveLiveOscOutputDefinition();
+#else
+    if (!webSocket) def = ResolveLiveOscOutputDefinition();
+#endif
+    if (!def) return;
+
+    for (const auto& f : def->fields) {
+        const ConstantMapping* c = FindConstant(profile, f.fieldId);
+        if (!f.enabled || !c || c->kind != ConstantMapping::Kind::System ||
+            c->system_source != SystemConstantSource::ServerRunning)
+            continue;
+        // A connected input owns the field; its value is not a server flag.
+        if (HasBoundAnalogInput(profile, f.fieldId) || HasBoundDigitalInput(profile, f.fieldId)) continue;
+        const FieldDescriptor* fd = FindFieldDescriptor(f.fieldId);
+        if (!fd) continue;
+        const bool analog = fd->type == FieldType::AnalogAxis;
+        if (!webSocket) {
+            if (analog) osc.Send(f.oscPath.c_str(), "f", 0.f);
+            else osc.Send(f.oscPath.c_str(), "F");
+        }
+#ifdef ENABLE_WEBSOCKETS
+        else if (analog) ws.Broadcast(f.wsKey, 0.f);
+        else ws.Broadcast(f.wsKey, 0);
+#endif
+    }
+    m_LastOutputValues.clear(); // send everything again after a restart
+}
 
 bool OutputRuntimeUpdater::Update(MappingProfile& profile, const ProtocolDefinition* outDef,
                                    int selectedProtocolView, const DeviceManager& dm,
