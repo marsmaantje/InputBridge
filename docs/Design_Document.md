@@ -1,10 +1,10 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.14.0-alpha · revision 24 (stage 6b, editing shipped fields, coded and tested on 14 December: 627 of 627 tests pass; stage 6a partly confirmed by the reporter on 14 December: 622 of 622 tests passed then, reset to defaults and editing a shipped field work; feedback item 17, undo and redo everywhere, added as stage 7 for 0.14.0; stage 6a, built-in catalog as data, coded, see 4l; stage 5, constant outputs, coded and tested, see 4k; MIDI send and receive noted as a potential future feature; new feedback item 16, side by side send and receive view on Diagnostics, added and coded; Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 14 December 2026 (stages 1 to 5 coded; stage 6a coded, tested and confirmed by the reporter for reset to defaults and editing shipped fields, see 4l; stage 6b coded and tested, see 4m; feedback 17 scheduled as stage 7; Linux build and `ctest` run, Windows and macOS not built; what is missing to completion: section 4a)
+Design document · app version 0.14.0-alpha · revision 27 (feedback item 18, arm64 builds for Windows and Linux, requested by GrandpaVape and recorded as a future feature; feedback item 19, import and export of whole profiles for 0.14.0, requested by Floofy and folded into stage 9; stage 6b, editing shipped fields, coded and tested on 14 December: 627 of 627 tests pass; stage 6a partly confirmed by the reporter on 14 December: 622 of 622 tests passed then, reset to defaults and editing a shipped field work; feedback item 17, undo and redo everywhere, added as stage 7 for 0.14.0; stage 6a, built-in catalog as data, coded, see 4l; stage 5, constant outputs, coded and tested, see 4k; MIDI send and receive noted as a potential future feature; new feedback item 16, side by side send and receive view on Diagnostics, added and coded; Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 14 December 2026 (stages 1 to 5 coded; stage 6a coded, tested and confirmed by the reporter for reset to defaults and editing shipped fields, see 4l; stage 6b coded and tested, see 4m; feedback 17 scheduled as stage 7; feedback 18 (arm64 builds) recorded as a future feature; feedback 19 (whole-profile import and export) folded into stage 9; Linux build and `ctest` run, Windows and macOS not built; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
-InputBridge reads joystick, gamepad, steering wheel and flight stick input, streams it over OSC and WebSocket, and accepts haptic commands back. This document turns the user feedback received on 0.13.0 (twelve numbered items, 1a to 12, plus the later requests numbered 13 to 17) into stages with tasks for the 0.14.0 release, says what the source shows for each item, and gives the recommended order. It follows the layout of the Sledge2Resonite design documents.
+InputBridge reads joystick, gamepad, steering wheel and flight stick input, streams it over OSC and WebSocket, and accepts haptic commands back. This document turns the user feedback received on 0.13.0 (twelve numbered items, 1a to 12, plus the later requests numbered 13 to 19) into stages with tasks for the 0.14.0 release, says what the source shows for each item, and gives the recommended order. It follows the layout of the Sledge2Resonite design documents.
 
 **Goals**
 
@@ -69,6 +69,8 @@ The parts of the app that the feedback touches:
 | 15 | New report: the D-Pad and hat icons no longer use the outline variant, with the highlighted version when a direction is chosen | The Kenney fonts ship, for every controller family, `<family>_dpad_none` (outline pad, nothing highlighted) and `<family>_dpad_<direction>_outline` (outline pad with that direction highlighted), next to the solid `<family>_dpad_<direction>`. The label code used the outline set only for the Wii font (since commit `f4c1539`); Xbox, PlayStation, Switch and Steam Deck/Controller D-Pad buttons and hats used the solid glyphs, and an idle hat on those families showed the generic joystick glyph. Rendering the Wii glyphs confirmed which is which | 2 |
 | 16 | New request: the Diagnostics page should have a toggle to switch to a side by side view for send and receive | `DiagnosticsPanel::Draw` shows four tabs (OSC send, OSC receive, WebSocket send, WebSocket receive) and `DrawView` draws one of them at a time, so what is sent and what is received cannot be seen together | 4 |
 | 17 | New request: undo and redo everywhere, not only in the Protocols editor | `UndoRedoManager` (`src/Core/UndoRedo.h`, Command pattern, 50 entries) is wired only into `ProtocolEditorWindow`: toolbar Undo/Redo, `Ctrl+Z`, `Ctrl+Y` and `Ctrl+Shift+Z`, with commands pushed for hiding a field from a protocol, deleting a field, and deleting, renaming or merging a category. Creating, editing or deleting a field, creating or deleting a protocol, and every edit in the Input and Output panes bypass it. One static manager is shared by all definitions, so a history can cross between protocols | 7 |
+| 18 | New request from GrandpaVape: provide arm64 builds | `.github/workflows/build.yml` builds Windows on `windows-2025` (x64, copying the x64 `libcrypto-3-x64.dll` and `libssl-3-x64.dll`) and Linux on `ubuntu-24.04` (x64) runners for AppImage, Flatpak, Ubuntu, Fedora and Arch. The AppImage step downloads `linuxdeploy-x86_64.AppImage`; the Flatpak manifest is architecture-neutral but CI builds it on x64. The macOS job runs on `macos-15`, which GitHub documents as arm64. CMake has no architecture switch; SDL3, liblo, Dear ImGui and uWebSockets are built from source and already build on arm64 macOS. There is no Linux or Windows arm64 job. The reporter confirmed the scope: Windows on ARM and Linux arm64; macOS is already arm64 | not scheduled |
+| 19 | New request from Floofy: import and export of whole profiles, for 0.14.0 | No import or export action exists for mapping profiles. The Input pane's profile section (`InputMapperUI::DrawProfileSelector`) offers only Active Profile, Create New, Rename and Delete. Profiles are one `.json` file per profile in `MappingProfileStore::GetMappingsDirectory()`, so sharing one today means copying the file by hand. Stage 9 already plans `Export profile` and `Import profile` with a file dialog, name-clash handling and the device report; this request confirms that workflow for 0.14.0 | 9 |
 
 ### 3.2 Order inside a stage
 
@@ -112,7 +114,7 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | 6. Editable field and category catalog | 5, 6, 7, 8 | L | 6a code complete and tested; reset to defaults and editing a shipped field confirmed by the reporter, the missing-field row not yet seen; 6b code complete and tested, not yet seen in the running app; 6c to 6e not started |
 | 7. Undo and redo everywhere | 17 | M | Not started |
 | 8. Application icon | 4 | M | Not started |
-| 9. Portable controller mappings | 12 | M to L | Not started |
+| 9. Portable controller mappings | 12, 19 | M to L | Not started |
 | 10. Quality gates and release | all | S | Not started |
 
 ### 4b. Stage 1 work done so far (12 December 2026)
@@ -478,7 +480,9 @@ Feedback 4. Needs art; the code work is packaging.
 
 ### Stage 9: portable controller mappings (M to L)
 
-Feedback 12. A mapping such as `Resonite_PS4.json` should work for a whole team without editing GUIDs. Answer to the reporter's question: the suspicion is right (3.4). Design goals: a shared mapping binds to "a PS4 controller" instead of "the exact device that made it", a mismatch is reported instead of silent, and a user can re-point a mapping in one step.
+Feedback 12 and 19. A mapping such as `Resonite_PS4.json` should work for a whole team without editing GUIDs. Answer to the reporter's question: the suspicion is right (3.4). Design goals: a shared mapping binds to "a PS4 controller" instead of "the exact device that made it", a mismatch is reported instead of silent, and a user can re-point a mapping in one step.
+
+Feedback 19 (Floofy) asks for import and export of whole profiles: one file that carries every section of a mapping, not just a protocol definition. The `Export profile` and `Import profile` actions below answer it and ship with this stage in 0.14.0.
 
 Matching (engine-free, so it is unit tested):
 
@@ -498,7 +502,7 @@ UI and workflow:
 - Device report in the Input pane (and in the Output pane for haptic targets): a list of the devices the profile refers to, each with `matched exactly`, `matched by model`, `matched by family` or `not found`, the connected device it uses, and a button to pick another one.
 - A visible warning on profile load when something is not found, instead of silence. Also a badge on the unbound rows.
 - `Re-point device`: choose a saved device and a connected device, and every entry of the profile that refers to the first now refers to the second (all the places that have a `device_guid`: sources, haptic targets, button, digital, analog-to-digital and channel mix sources).
-- `Export profile` and `Import profile` buttons with a file dialog. Export offers "make portable": writes `device_match` and `portable`, drops machine-specific data (Wii Remote GUID hashes, and optionally host and port, to be decided in question 11), and normalises the file name to the profile name. Import copies the file into the mappings folder, resolves a name clash by asking, and runs the device report.
+- `Export profile` and `Import profile` buttons with a file dialog. Export writes the whole profile (every mapping list, channel mix, constant, haptic target and server setting) with a "make portable" option: writes `device_match` and `portable`, drops machine-specific data (Wii Remote GUID hashes, and optionally host and port, to be decided in question 11), and normalises the file name to the profile name. Import copies the file into the mappings folder, resolves a name clash by asking, and runs the device report.
 - Shared mappings ship in `mappings/` as examples (a Resonite PS4 one and a Resonite Xbox one) once this works.
 
 Tasks:
@@ -510,7 +514,7 @@ Tasks:
 - [ ] Schema: `device_match` and `portable`, reading and writing in `MappingProfileStore`, profile version, backup.
 - [ ] Device report UI and the load warning; badge on unbound rows.
 - [ ] `Re-point device` action covering all six places that store a `device_guid`; undo entry through the existing undo and redo.
-- [ ] Export and import with file dialog, make-portable option, name clash handling.
+- [ ] Export and import with file dialog, make-portable option, name clash handling. Import and export carry the whole profile (feedback 19).
 - [ ] Do not change `button_index` or `axis` values on import; show a warning when the matched device is only matched by model or family, since numbering may differ.
 - [ ] Wii Remote and SpaceMouse bridge devices: decide the rule (Wii GUIDs carry a machine specific hash; match by device kind, not by hash, when `portable`).
 - [ ] Docs: a "Sharing a mapping" section in the README and the wiki, including what to tell a team: same model, same connection type, how to read the device report.
@@ -560,6 +564,8 @@ Reported after testing stages 1 and 2: most of the UI struggles in a portrait or
 11. **Portable mappings (12).** Which setups does the team use (operating systems, controller models, USB or Bluetooth, two identical pads)? Should "portable" match by model (vendor and product id) only, or also by controller family (any PS4 or PS5 pad)? Should export drop host and port? Does the same pad report the same button numbers on the other setups (needs a test on real hardware)?
 12. **Side by side view (16).** Assumed: send and receive of one transport sit next to each other, with `OSC` and `WebSocket` as tabs. To confirm with the reporter, Narrow windows are decided: the panes stack.
 13. **Undo scope (17).** Should one history span the whole app or one per pane, and should it survive switching profiles and protocols? A switch replaces the document being edited, so either the history is cleared or every command has to carry the document id and refuse to apply to another.
+14. **ARM64 builds (18).** Platforms are settled: Windows on ARM and Linux arm64. Still open: should arm64 be part of every release or a separate download, which arm64 runners are available and at what cost, and who can test it on real hardware (controllers, Wii Remote, 3Dconnexion, haptics)?
+15. **Whole-profile import and export (19).** Assumed: one mapping profile per file, carrying every section, as Stage 9 plans. Does Floofy mean that, or a bundle of all profiles plus protocol definitions and settings? A bundle can be added later without changing the per-profile file format.
 
 ## 7. Known limitations
 
@@ -604,3 +610,12 @@ To research:
 - Library choice, for example RtMidi or libremidi, since SDL has no MIDI API.
 - Virtual ports on Windows, which may need a loopback tool such as loopMIDI.
 - How haptic commands with several arguments map to CCs or SysEx.
+
+### ARM64 builds (feedback 18, requested by GrandpaVape; needs planning)
+
+Publish arm64 builds for Windows and Linux, as confirmed by the reporter, alongside the current x64 Windows and Linux artifacts. The macOS job already runs on `macos-15` (arm64), so the gap is Linux arm64 (Raspberry Pi, ARM laptops, handhelds) and Windows on ARM.
+
+- **Linux**: add an `ubuntu-24.04-arm` runner (GitHub provides one for public repositories) for the tarballs and tests, and an arm64 AppImage tool or a plain tarball/Flatpak for arm64. The AppImage step is hard-wired to `linuxdeploy-x86_64.AppImage`, and the Flatpak job needs an arm64 runner or `flatpak-builder --arch=aarch64`.
+- **Windows on ARM**: build with the `windows-11-arm` runner or cross-compile, and ship arm64 OpenSSL DLLs instead of the hard-coded `libcrypto-3-x64.dll` and `libssl-3-x64.dll`.
+- **Source side**: CMake has no architecture switch; SDL3, liblo, Dear ImGui and uWebSockets are source-built and already build on arm64 macOS. Check any x86-only assumptions in device paths (SpaceMouse, Wii HID) and in the OpenSSL/uWebSockets setup if Windows on ARM is wanted.
+- **Decide**: whether arm64 is a release artifact alongside x64 or a separate download, which arm64 CI runners to use and at what cost, and who can test on the hardware. The target list is settled: Windows on ARM and Linux arm64.
