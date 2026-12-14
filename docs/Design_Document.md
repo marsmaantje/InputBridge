@@ -1,6 +1,6 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.14.0-alpha · revision 17 (new feedback item 16, side by side send and receive view on Diagnostics, added and coded; Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
+Design document · app version 0.14.0-alpha · revision 18 (MIDI send and receive noted as a potential future feature; new feedback item 16, side by side send and receive view on Diagnostics, added and coded; Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 12 December 2026 (written against `develop` merged at commit `a5d5489`, 7 November 2026; all findings come from reading the source, nothing was built, run or tested for this document; no stage below is started; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
@@ -498,7 +498,7 @@ Reported after testing stages 1 and 2: most of the UI struggles in a portrait or
 10. **Wii rumble (docs).** The README says Wii rumble is not dispatched over OSC or WebSocket, but the Output pane has a Wii rumble bridge target. Decide what the reference of stage 3 says.
 
 11. **Portable mappings (12).** Which setups does the team use (operating systems, controller models, USB or Bluetooth, two identical pads)? Should "portable" match by model (vendor and product id) only, or also by controller family (any PS4 or PS5 pad)? Should export drop host and port? Does the same pad report the same button numbers on the other setups (needs a test on real hardware)?
-12. **Side by side view (16).** Assumed: send and receive of one transport sit next to each other, with `OSC` and `WebSocket` as tabs. To confirm with the reporter, as is the narrow window behaviour (the panes currently stack).
+12. **Side by side view (16).** Assumed: send and receive of one transport sit next to each other, with `OSC` and `WebSocket` as tabs. To confirm with the reporter, Narrow windows are decided: the panes stack.
 
 ## 7. Known limitations
 
@@ -523,3 +523,23 @@ Reported after testing stages 1 and 2: most of the UI struggles in a portrait or
 - `README.md` and `protocols/README.md` of the repository (see 3.3 for where they disagree with the source).
 - Dear ImGui (sliders, `InputFloat`, combo and table APIs), SDL3 (gamepad bindings, `SDL_SetWindowIcon`), liblo (OSC method registration and type strings), Kenney Input Prompts v1.5 (icon fonts used by the label provider).
 - Format reference for this document: the Sledge2Resonite design document "Source 1 Material and Texture Conversion".
+
+## Potential future features
+
+These are not scheduled, not part of any stage, and need research before they are planned.
+
+### MIDI send and receive (needs research)
+
+Add MIDI as a transport alongside OSC and WebSocket. A code survey rated it moderate to large: roughly a few days for a basic version and two to three weeks for full integration. These are estimates without a prototype.
+
+- OSC and WebSocket identify values by name. MIDI uses channels and numbers, mostly with 7-bit values, so fields need their own mapping.
+- Affected areas: port handling, sending inputs (`OutputRuntimeUpdater.cpp`), protocol definitions and editor, haptic receive, and Diagnostics.
+- `ITransport` mentions MIDI, but it is built around named values and `OSCServer` does not inherit from it.
+- Suggested first step: send only, axes to CC or pitch bend and buttons to notes, on an existing output port.
+
+To research:
+
+- What MIDI should drive (DAW, lighting software, custom hardware), and whether plain CCs are enough.
+- Library choice, for example RtMidi or libremidi, since SDL has no MIDI API.
+- Virtual ports on Windows, which may need a loopback tool such as loopMIDI.
+- How haptic commands with several arguments map to CCs or SysEx.
