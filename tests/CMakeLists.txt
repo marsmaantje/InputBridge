@@ -293,6 +293,13 @@ target_include_directories(test_snapshot_history PRIVATE ${IB_SRC} ${IB_JSON})
 target_link_libraries(test_snapshot_history PRIVATE GTest::gtest_main)
 gtest_discover_tests(test_snapshot_history)
 
+# test_icon_assets -------------------------------------------------------------
+add_executable(test_icon_assets test_icon_assets.cpp)
+target_include_directories(test_icon_assets PRIVATE ${IB_SRC})
+target_compile_definitions(test_icon_assets PRIVATE IB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(test_icon_assets PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_icon_assets)
+
 # test_category_catalog --------------------------------------------------------
 add_executable(test_category_catalog test_category_catalog.cpp)
 target_include_directories(test_category_catalog PRIVATE ${IB_SRC} ${IB_JSON})

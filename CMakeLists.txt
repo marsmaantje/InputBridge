@@ -231,6 +231,24 @@ find_package(Threads REQUIRED)
 #    set(ENABLE_OSC OFF)
 #endif()
 
+# Icon files must exist: fail at configure time, so CI catches a missing one.
+set(IB_ICON_DIR "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons")
+set(IB_ICON_ICO  "${IB_ICON_DIR}/inputbridge.ico")
+set(IB_ICON_ICNS "${IB_ICON_DIR}/inputbridge.icns")
+set(IB_ICON_SVG  "${IB_ICON_DIR}/inputbridge.svg")
+set(IB_ICON_PNG_SIZES 16 24 32 48 64 128 256 512)
+set(IB_ICON_FILES ${IB_ICON_ICO} ${IB_ICON_ICNS} ${IB_ICON_SVG}
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/org.inputbridge.InputBridge.desktop"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/App/WindowIconData.h")
+foreach(size ${IB_ICON_PNG_SIZES})
+    list(APPEND IB_ICON_FILES "${IB_ICON_DIR}/png/${size}x${size}.png")
+endforeach()
+foreach(icon_file ${IB_ICON_FILES})
+    if(NOT EXISTS "${icon_file}")
+        message(FATAL_ERROR "Missing icon file: ${icon_file} (see resources/icons/make_icons.py)")
+    endif()
+endforeach()
+
 # InputBridge Executable
 add_executable(InputBridge
     WIN32 MACOSX_BUNDLE
@@ -376,6 +394,19 @@ if(ENABLE_EXCLUSIVE_INPUT)
         src/ExclusiveMode/MacOSExclusiveMode.cpp
         src/ExclusiveMode/WindowsExclusiveMode.cpp
     )
+endif()
+
+# Application icon: Windows resource (icon and version info), macOS bundle icon.
+if(WIN32)
+    enable_language(RC)
+    set(IB_VERSION_STRING "${PROJECT_VERSION}${INPUTBRIDGE_VERSION_SUFFIX}")
+    configure_file(resources/windows/InputBridge.rc.in "${CMAKE_BINARY_DIR}/InputBridge.rc" @ONLY)
+    target_sources(InputBridge PRIVATE "${CMAKE_BINARY_DIR}/InputBridge.rc")
+endif()
+if(APPLE)
+    target_sources(InputBridge PRIVATE "${IB_ICON_ICNS}")
+    set_source_files_properties("${IB_ICON_ICNS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_target_properties(InputBridge PROPERTIES MACOSX_BUNDLE_ICON_FILE inputbridge.icns)
 endif()
 
 # Add compile definitions to InputBridge
@@ -613,14 +644,15 @@ else()
 endif()
 
 if(UNIX AND NOT APPLE)
-    # Generate basic desktop file and icon for packaging (Required for AppImage/Flatpak)
-    file(WRITE ${CMAKE_BINARY_DIR}/org.inputbridge.InputBridge.desktop
-        "[Desktop Entry]\nName=InputBridge\nExec=InputBridge\nType=Application\nCategories=Utility;\nIcon=org.inputbridge.InputBridge\n"
-    )
-    install(FILES ${CMAKE_BINARY_DIR}/org.inputbridge.InputBridge.desktop DESTINATION share/applications)
-
-    file(WRITE ${CMAKE_BINARY_DIR}/org.inputbridge.InputBridge.svg "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' fill='#333'/><text x='50%' y='50%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='10'>IB</text></svg>")
-    install(FILES ${CMAKE_BINARY_DIR}/org.inputbridge.InputBridge.svg DESTINATION share/icons/hicolor/scalable/apps)
+    # Desktop file and icon, named after the Flatpak app id (AppImage and Flatpak need this).
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/resources/org.inputbridge.InputBridge.desktop"
+        DESTINATION share/applications)
+    install(FILES "${IB_ICON_SVG}" RENAME org.inputbridge.InputBridge.svg
+        DESTINATION share/icons/hicolor/scalable/apps)
+    foreach(size ${IB_ICON_PNG_SIZES})
+        install(FILES "${IB_ICON_DIR}/png/${size}x${size}.png" RENAME org.inputbridge.InputBridge.png
+            DESTINATION share/icons/hicolor/${size}x${size}/apps)
+    endforeach()
 
     # Wiimote/Balance Board hidraw permissions (see packaging/linux/README.md).
     # These are host system config, not app payload, so `cmake --install`

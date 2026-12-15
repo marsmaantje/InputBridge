@@ -29,7 +29,7 @@
 #include <vector>
 
 // -- Persistent sidebar state -------------------------------------------------
-// Section IDs: 0=Devices  1=Input  2=Output  3=Network
+// Section IDs (the sidebar shows About last): 0=Devices  1=Input  2=Output  3=Network
 //              4=Protocols  5=Settings  6=About  7=DebugLog
 //              8=Diagnostics
 // The active section is not persisted, so new ids are appended without a migration.
@@ -364,9 +364,9 @@ void DrawSidebarLayout(SidebarContext& ctx)
     // Utility navigation entries
     NavItem(ICON_FA_FILE_CODE,   "Protocols", 4);
     NavItem(ICON_FA_GEAR,        "Settings",  5);
-    NavItem(ICON_FA_INFO_CIRCLE, "About",     6);
     NavItem(ICON_FA_BUG,         "Debug Log", 7);
     NavItem(ICON_FA_MAGNIFYING_GLASS, "Diagnostics", 8);
+    NavItem(ICON_FA_INFO_CIRCLE, "About",     6); // last; the ids do not follow the order
 
     ImGui::EndChild(); // ##NavScroll
 

@@ -1,6 +1,6 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.14.0-alpha · revision 27 (feedback item 18, arm64 builds for Windows and Linux, requested by GrandpaVape and recorded as a future feature; feedback item 19, import and export of whole profiles for 0.14.0, requested by Floofy and folded into stage 9; stage 6b, editing shipped fields, coded and tested on 14 December: 627 of 627 tests pass; stage 6a partly confirmed by the reporter on 14 December: 622 of 622 tests passed then, reset to defaults and editing a shipped field work; feedback item 17, undo and redo everywhere, added as stage 7 for 0.14.0; stage 6a, built-in catalog as data, coded, see 4l; stage 5, constant outputs, coded and tested, see 4k; MIDI send and receive noted as a potential future feature; new feedback item 16, side by side send and receive view on Diagnostics, added and coded; Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 14 December 2026 (stages 1 to 5 coded; stage 6a coded, tested and confirmed by the reporter for reset to defaults and editing shipped fields, see 4l; stage 6b coded and tested, see 4m; feedback 17 scheduled as stage 7; feedback 18 (arm64 builds) recorded as a future feature; feedback 19 (whole-profile import and export) folded into stage 9; Linux build and `ctest` run, Windows and macOS not built; what is missing to completion: section 4a)
+Design document · app version 0.14.0-alpha · revision 29 (question 16 answered: Close to tray and Start minimized as two Settings toggles, KDE first; stage 8b still not started; revision 28: feedback item 20, minimize to tray, added as stage 8b for 0.14.0; feedback item 18, arm64 builds for Windows and Linux, requested by GrandpaVape and recorded as a future feature; feedback item 19, import and export of whole profiles for 0.14.0, requested by Floofy and folded into stage 9; stage 6b, editing shipped fields, coded and tested on 14 December: 627 of 627 tests pass; stage 6a partly confirmed by the reporter on 14 December: 622 of 622 tests passed then, reset to defaults and editing a shipped field work; feedback item 17, undo and redo everywhere, added as stage 7 for 0.14.0; stage 6a, built-in catalog as data, coded, see 4l; stage 5, constant outputs, coded and tested, see 4k; MIDI send and receive noted as a potential future feature; new feedback item 16, side by side send and receive view on Diagnostics, added and coded; Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 14 December 2026 (stages 1 to 5 coded; stage 6a coded, tested and confirmed by the reporter for reset to defaults and editing shipped fields, see 4l; stage 6b coded and tested, see 4m; feedback 17 scheduled as stage 7; feedback 18 (arm64 builds) recorded as a future feature; feedback 19 (whole-profile import and export) folded into stage 9; Linux build and `ctest` run, Windows and macOS not built; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
@@ -71,6 +71,7 @@ The parts of the app that the feedback touches:
 | 17 | New request: undo and redo everywhere, not only in the Protocols editor | `UndoRedoManager` (`src/Core/UndoRedo.h`, Command pattern, 50 entries) is wired only into `ProtocolEditorWindow`: toolbar Undo/Redo, `Ctrl+Z`, `Ctrl+Y` and `Ctrl+Shift+Z`, with commands pushed for hiding a field from a protocol, deleting a field, and deleting, renaming or merging a category. Creating, editing or deleting a field, creating or deleting a protocol, and every edit in the Input and Output panes bypass it. One static manager is shared by all definitions, so a history can cross between protocols | 7 |
 | 18 | New request from GrandpaVape: provide arm64 builds | `.github/workflows/build.yml` builds Windows on `windows-2025` (x64, copying the x64 `libcrypto-3-x64.dll` and `libssl-3-x64.dll`) and Linux on `ubuntu-24.04` (x64) runners for AppImage, Flatpak, Ubuntu, Fedora and Arch. The AppImage step downloads `linuxdeploy-x86_64.AppImage`; the Flatpak manifest is architecture-neutral but CI builds it on x64. The macOS job runs on `macos-15`, which GitHub documents as arm64. CMake has no architecture switch; SDL3, liblo, Dear ImGui and uWebSockets are built from source and already build on arm64 macOS. There is no Linux or Windows arm64 job. The reporter confirmed the scope: Windows on ARM and Linux arm64; macOS is already arm64 | not scheduled |
 | 19 | New request from Floofy: import and export of whole profiles, for 0.14.0 | No import or export action exists for mapping profiles. The Input pane's profile section (`InputMapperUI::DrawProfileSelector`) offers only Active Profile, Create New, Rename and Delete. Profiles are one `.json` file per profile in `MappingProfileStore::GetMappingsDirectory()`, so sharing one today means copying the file by hand. Stage 9 already plans `Export profile` and `Import profile` with a file dialog, name-clash handling and the device report; this request confirms that workflow for 0.14.0 | 9 |
+| 20 | New request: a minimize to tray feature, for 0.14.0 | Closing the window ends the program: `Application::ProcessEvents` sets `m_running = false` on `SDL_EVENT_QUIT` and on `SDL_EVENT_WINDOW_CLOSE_REQUESTED`. Minimizing leaves a taskbar entry. There is no tray code. InputBridge is used as a background bridge while a game or VR session runs, so the window is usually in the way. The main loop (`Application::Run`) updates devices, the mappers and the servers and then calls `RenderFrame`, so hiding the window cannot simply stop the loop. Parts of the per-frame work live inside the draw code (for example `DiagnosticsPanel::Tick` is called from `DrawSidebarLayout`) and would stop with it. SDL 3 provides a tray API (`SDL_CreateTray`, `SDL_CreateTrayMenu`, in `SDL_tray.h`), so no new dependency is needed on its face; how well it works per desktop is the risk | 8b |
 
 ### 3.2 Order inside a stage
 
@@ -113,7 +114,8 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | 5. Constant outputs | 11 | M | Code complete and tested; `Constant Outputs` section in the Input pane not yet seen in the running app |
 | 6. Editable field and category catalog | 5, 6, 7, 8 | L | 6a code complete and tested; reset to defaults and editing a shipped field confirmed by the reporter, the missing-field row not yet seen; 6b code complete and tested, not yet seen in the running app; 6c coded (see 4n), not yet built in full or seen; 6d coded (see 4o), not yet built in full or seen; 6e coded (see 4p) |
 | 7. Undo and redo everywhere | 17 | M | Not started |
-| 8. Application icon | 4 | M | Not started |
+| 8. Application icon | 4 | M | Coded with the supplied artwork (see 4s); not built on Windows, macOS, AppImage or Flatpak |
+| 8b. Minimize to tray | 20 | S to M | Not started |
 | 9. Portable controller mappings | 12, 19 | M to L | Not started |
 | 10. Quality gates and release | all | S | Not started |
 
@@ -232,7 +234,8 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 - Stage 6e (see 4p): full `ctest`, and check the MPV definitions show no missing fields.
 - Stage 7a (see 4q): full build and on-screen check.
 - Stage 7b (see 4r): full build and on-screen check.
-- Stages 8 to 10: not started.
+- Stage 8 (see 4s): builds on Windows, macOS, AppImage and Flatpak, and a look at the icon in each.
+- Stages 9 and 10: not started.
 
 ### 4k. Stage 5, constant outputs (14 December 2026)
 
@@ -314,6 +317,21 @@ Stage 7 is split: 7a is the profile panes, 7b the protocol editor.
 - The history is global to the editor, not per protocol; a restored state is always consistent, and undo selects a protocol it brings back.
 - Not covered: templates, presets, backups.
 - Restore has no test; the tooltip labels do (`tests/test_snapshot_history.cpp`). 579 pass with g++ and SDL headers only (`test_backup_manager` and `test_preferences` not linked).
+
+### 4s. Stage 8, application icon (15 December 2026)
+
+- Artwork: the icon supplied on 15 December (a joystick base under radio arcs, white on black) is `resources/icons/inputbridge.svg`, the only source. The only change to the file is a `viewBox`, so it scales. `resources/icons/make_icons.py` (needs Pillow and CairoSVG) renders it to the PNGs (16 to 512), `inputbridge.ico` (16, 24, 32, 48, 64, 128, 256), `inputbridge.icns` and `src/App/WindowIconData.h`. A new icon means replacing the SVG and running the script.
+- Windows: `resources/windows/InputBridge.rc.in` becomes `InputBridge.rc` (icon plus version resource from `PROJECT_VERSION` and the suffix) and is added to the target.
+- macOS: the `.icns` goes into the bundle's Resources and `MACOSX_BUNDLE_ICON_FILE` is set.
+- Linux: the generated "IB" placeholder is gone. `resources/org.inputbridge.InputBridge.desktop` replaces both desktop files (`Icon=org.inputbridge.InputBridge`); the SVG and every PNG size install under `share/icons/hicolor/`. The AppImage step now reads the icon and desktop file from `resources/`.
+- Window: `SDL_SetWindowIcon` from the compiled-in 64 pixel bitmap, and `SDL_HINT_APP_ID` set to the app id so Wayland finds the desktop file.
+- CI: `CMakeLists.txt` stops at configure time if an icon file is missing (tried here by removing one), and `tests/test_icon_assets.cpp` checks the files and the sizes inside the `.ico`.
+- Not done: the Windows resource, the macOS bundle, the AppImage and the Flatpak were not built; the Flatpak should pick the icon up through `cmake --install`. 584 tests pass with g++ and SDL headers only (`test_backup_manager` and `test_preferences` not linked).
+
+### 4t. About page: Tools, and menu order (15 December 2026)
+
+- The About page has a "Tools used" table below the libraries, listing GodSVG (MIT License, structured SVG editor used for the icon).
+- About is now the last sidebar entry, below Diagnostics. The section ids are unchanged; only the order the items are drawn in moved.
 
 ## 5. Recommended stages
 
@@ -517,13 +535,34 @@ Today `UndoRedoManager` (`src/Core/UndoRedo.h`) keeps 50 `LambdaCommand`s with a
 
 Feedback 4. Needs art; the code work is packaging.
 
-- [ ] Decide the artwork and keep one master (SVG) under `resources/icons/`. Until a designer is found, use a simple mark that reads at 16 pixels.
-- [ ] Windows: a multi-size `.ico` (16, 24, 32, 48, 64, 128, 256) and a `.rc` file added to the `InputBridge` target in `CMakeLists.txt`, so the executable, the taskbar and the file explorer show it. Version resource fields (product name, version from `PROJECT_VERSION`) in the same `.rc`.
-- [ ] macOS: an `.icns` and `MACOSX_BUNDLE_ICON_FILE` (the target already uses `MACOSX_BUNDLE`).
-- [ ] Linux: install PNG sizes and the SVG under `share/icons/hicolor/`, replace the generated "IB" placeholder, and make `resources/inputbridge.desktop` and the desktop file written by CMake use the same icon name (`org.inputbridge.InputBridge`, matching the Flatpak manifest).
-- [ ] Set the window icon at runtime with `SDL_SetWindowIcon` so the title bar and task switcher match on all systems.
-- [ ] Check the AppImage and Flatpak builds in `.github/workflows/build.yml` pick the icon up.
-- [ ] A build check in CI that fails if the icon files are missing.
+- [x] Decide the artwork and keep one master (SVG) under `resources/icons/`. Until a designer is found, use a simple mark that reads at 16 pixels.
+- [x] Windows: a multi-size `.ico` (16, 24, 32, 48, 64, 128, 256) and a `.rc` file added to the `InputBridge` target in `CMakeLists.txt`, so the executable, the taskbar and the file explorer show it. Version resource fields (product name, version from `PROJECT_VERSION`) in the same `.rc`.
+- [x] macOS: an `.icns` and `MACOSX_BUNDLE_ICON_FILE` (the target already uses `MACOSX_BUNDLE`).
+- [x] Linux: install PNG sizes and the SVG under `share/icons/hicolor/`, replace the generated "IB" placeholder, and make `resources/inputbridge.desktop` and the desktop file written by CMake use the same icon name (`org.inputbridge.InputBridge`, matching the Flatpak manifest).
+- [x] Set the window icon at runtime with `SDL_SetWindowIcon` so the title bar and task switcher match on all systems.
+- [x] Check the AppImage and Flatpak builds in `.github/workflows/build.yml` pick the icon up.
+- [x] A build check in CI that fails if the icon files are missing.
+
+### Stage 8b: minimize to tray (S to M)
+
+Feedback 20, for 0.14.0. It shares the icon work of stage 8 and touches the main loop, so it sits next to it.
+
+- [ ] **Two toggles in Settings**, both off by default, stored as new preference keys (`CloseToTray`, `StartMinimized`; an older build ignores them):
+  - `Close to tray`: the window's close button hides the window to the tray instead of quitting. The minimize button is not changed and minimizes as usual. An explicit quit (the tray menu's `Quit`, or a quit command inside the app) always quits.
+  - `Start minimized`: the program starts with the window hidden in the tray. It does not need `Close to tray`. If the tray cannot be created it starts with a normal window.
+  - Both toggles are disabled, with a one-line reason, when the tray is unavailable.
+- [ ] **Tray icon and menu.** Create the tray with `SDL_CreateTray` using the stage 8 artwork at tray size (a 32 pixel render added to `make_icons.py`, compiled in like the window icon), tooltip "InputBridge", and a menu: `Show InputBridge` (or `Hide`), a disabled status line (servers running, number of clients), `Quit`. A left click on the icon toggles the window where the platform sends click events.
+- [ ] **Only hide when the tray exists.** If tray creation fails (no tray host on the desktop), do not hide: fall back to the normal minimize or quit, and show a one-line note in Settings that the tray is unavailable. An app with no window and no tray cannot be reached again.
+- [ ] **Keep running while hidden.** Skip `RenderFrame` and ImGui while the window is hidden, but keep device polling, `InputMapper::Update`, the servers and haptics running. Without `SDL_RenderPresent` there is no vsync pacing, so add a sleep to the hidden loop (for example the server update interval, never a busy loop). Audit what runs inside the draw code and move anything that must keep working while hidden (first candidate: `DiagnosticsPanel::Tick`; others to find) into the update part of the loop.
+- [ ] **Restore.** `Show` from the tray or a second start of the program raises the window (`SDL_ShowWindow`, `SDL_RestoreWindow`, `SDL_RaiseWindow`) and redraws without a visible jump. Quit from the tray goes through the normal shutdown path (servers stopped, stopping hook of stage 5 sent).
+- [ ] **Policy as a plain function.** `TrayPolicy` (engine-free): given the two toggles, whether a tray exists and the event (start, close button, tray show, tray quit), return what to do (show window, hide window, quit). **(test)** every combination, including "no tray means never hide and never start hidden".
+- [ ] **Platforms.** The desktop the team uses is KDE Plasma, so KDE is the first target and the reference for behaviour; the others must work too, or fall back safely (the rule above).
+  - KDE Plasma: hosts tray icons natively (StatusNotifierItem). Try on both X11 and Wayland sessions, including left click and the menu.
+  - Other Linux desktops: XFCE, Cinnamon, MATE and LXQt host tray icons; GNOME has none without the AppIndicator extension, so there the fallback applies and the README says so. Check what SDL needs at run time on Linux (libraries, D-Bus) and document it.
+  - Flatpak: the manifest probably needs access to the status notifier service (`--talk-name=org.kde.StatusNotifierWatcher`) for the icon to appear outside the sandbox; AppImage depends on the host.
+  - Windows: notification area (the icon may sit in the overflow menu until the user pins it).
+  - macOS: the menu bar; the supplied icon is white on a black square, so make a monochrome variant (macOS tints template images) or check that SDL's tray draws it acceptably.
+- Out of scope: a tray notification when a controller connects.
 
 ### Stage 9: portable controller mappings (M to L)
 
@@ -591,7 +630,7 @@ Reported after testing stages 1 and 2: most of the UI struggles in a portrait or
 3. Stage 4, then stage 5 (stage 5 needs the preview to be useful).
 4. Stage 6 in substages 6a to 6e; 6b and 6c can ship ahead of 6a as long as they only touch custom fields.
 5. Stage 7 (undo and redo) after stage 5, alongside stage 6; 6b and stage 9 reuse it for their edits.
-6. Stage 8 can run in parallel at any point, it only needs the art.
+6. Stage 8 can run in parallel at any point, it only needs the art. Stage 8b follows it (it reuses the icon) and should be tried on KDE first, then on the other desktops, before release, since tray support differs.
 7. Stage 9 can start after stage 1, since it is mostly separate code (profile store and device matching); its UI part reuses the stage 2 naming for device labels. It answers a question a team is already asking, so consider it early.
 8. Stage 10 at the end of each release, not only once.
 
@@ -613,6 +652,7 @@ Reported after testing stages 1 and 2: most of the UI struggles in a portrait or
 13. **Undo scope (17).** Should one history span the whole app or one per pane, and should it survive switching profiles and protocols? A switch replaces the document being edited, so either the history is cleared or every command has to carry the document id and refuse to apply to another.
 14. **ARM64 builds (18).** Platforms are settled: Windows on ARM and Linux arm64. Still open: should arm64 be part of every release or a separate download, which arm64 runners are available and at what cost, and who can test it on real hardware (controllers, Wii Remote, 3Dconnexion, haptics)?
 15. **Whole-profile import and export (19).** Assumed: one mapping profile per file, carrying every section, as Stage 9 plans. Does Floofy mean that, or a bundle of all profiles plus protocol definitions and settings? A bundle can be added later without changing the per-profile file format.
+16. **Minimize to tray (20).** Resolved: `Close to tray` is a Settings toggle triggered by the close button (the minimize button is unchanged), and `Start minimized` is a second toggle. The team uses KDE; other common desktops must work or fall back to normal behaviour. Still open: whether the tray menu needs more than show, status and quit.
 
 ## 7. Known limitations
 

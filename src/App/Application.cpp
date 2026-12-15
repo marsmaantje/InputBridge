@@ -1,5 +1,6 @@
 #include "App/Log.h"
 #include "Application.h"
+#include "WindowIconData.h"
 #include "AppLog.h"
 
 #define IMGUI_DEFINE_MATH_OPERATORS
@@ -123,11 +124,21 @@ bool Application::CreateAppWindow()
 
     const Uint32 window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     // Get version number from top of CMakeLists
+    // Lets Wayland match the window to the desktop file and its icon.
+    SDL_SetHint(SDL_HINT_APP_ID, "org.inputbridge.InputBridge");
     m_window = SDL_CreateWindow("InputBridge v" INPUTBRIDGE_VERSION,
                                 k_InitialWidth, k_InitialHeight, window_flags);
     if (!m_window) {
         std::printf("Error: SDL_CreateWindow(): %s\n", SDL_GetError());
         return false;
+    }
+
+    // Title bar and task switcher icon; the pixels are compiled in.
+    if (SDL_Surface* icon = SDL_CreateSurfaceFrom(kWindowIconSize, kWindowIconSize, SDL_PIXELFORMAT_RGBA32,
+                                                  const_cast<unsigned char*>(kWindowIconPixels),
+                                                  kWindowIconSize * 4)) {
+        SDL_SetWindowIcon(m_window, icon);
+        SDL_DestroySurface(icon);
     }
 
     m_renderer = SDL_CreateRenderer(m_window, nullptr);
