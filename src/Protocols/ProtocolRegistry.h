@@ -46,6 +46,20 @@ public:
     void DeleteInputField(const std::string& id);
     void SaveFieldCatalog();
 
+    // -- Undo support (stage 7b) ----------------------------------------------
+    // Everything the editor can change. `key` is what states are compared by.
+    struct Snapshot {
+        std::string key;
+        std::vector<FieldDescriptor>    outputFields, inputFields;
+        std::vector<FieldCategory>      outputCategories, inputCategories;
+        std::vector<ProtocolDefinition> definitions;
+        bool operator==(const Snapshot& other) const { return key == other.key; }
+    };
+    Snapshot TakeSnapshot() const;
+    void RestoreSnapshot(const Snapshot& snapshot); // writes the files too
+    unsigned EditCount() const { return m_EditCount; }    // saves and deletes
+    unsigned LoadCount() const { return m_LoadCount; }    // reloads from disk
+
     // -- Categories -----------------------------------------------------------
     // Sorted names for one catalog, including empty created categories.
     std::vector<std::string> GetCategoryNames(bool inputCatalog) const;
@@ -133,6 +147,8 @@ private:
     std::vector<FieldDescriptor> m_inputFields;  // haptic / rumble data the server can receive
     std::vector<FieldDescriptor> m_defaultOutputFields; // built-in values, for overrides
     std::vector<FieldDescriptor> m_defaultInputFields;
+    unsigned m_EditCount = 0;
+    unsigned m_LoadCount = 0;
     std::vector<FieldCategory> m_outputCategories; // created by the user
     std::vector<FieldCategory> m_inputCategories;
     std::vector<ProtocolDefinition> m_definitions;

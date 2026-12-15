@@ -231,7 +231,8 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 - Stage 6d (see 4o): full build, `ctest` and on-screen check.
 - Stage 6e (see 4p): full `ctest`, and check the MPV definitions show no missing fields.
 - Stage 7a (see 4q): full build and on-screen check.
-- Stage 7b (protocol editor history) and stages 8 to 10: not started.
+- Stage 7b (see 4r): full build and on-screen check.
+- Stages 8 to 10: not started.
 
 ### 4k. Stage 5, constant outputs (14 December 2026)
 
@@ -305,6 +306,14 @@ Stage 7 is split: 7a is the profile panes, 7b the protocol editor.
 - Undo saves the profile, and reopens haptic devices.
 - Buttons and shortcuts on the Input and Output pages; `Cmd` on macOS. Ctrl+Z is left to a text box while it is being edited.
 - Tests: `tests/test_snapshot_history.cpp`. The restore path itself has no test. 578 pass with g++ and SDL headers only (`test_backup_manager` and `test_preferences` not linked).
+
+### 4r. Stage 7b, undo and redo in the protocol editor (15 December 2026)
+
+- One history of registry snapshots (fields, categories, definitions) replaces the hand-written commands, so create, edit, delete, toggles, paths, keys, ordering, categories and import are all covered. A snapshot is taken after a save or definition delete, once no widget is held.
+- Restoring rewrites the catalog file and any definition that differs, and deletes definitions the state does not have. The running flag is kept as it is now. The history clears on a reload from disk.
+- The history is global to the editor, not per protocol; a restored state is always consistent, and undo selects a protocol it brings back.
+- Not covered: templates, presets, backups.
+- Restore has no test; the tooltip labels do (`tests/test_snapshot_history.cpp`). 579 pass with g++ and SDL headers only (`test_backup_manager` and `test_preferences` not linked).
 
 ## 5. Recommended stages
 

@@ -1,5 +1,6 @@
 #include "Core/SnapshotHistory.h"
 #include "Mappers/InputMapping/ProfileChangeLabel.h"
+#include "Protocols/RegistryChangeLabel.h"
 
 #include <gtest/gtest.h>
 
@@ -66,4 +67,16 @@ TEST(ProfileChangeLabel, NamesSectionAndSingleField) {
     EXPECT_EQ(DescribeProfileChange(before, after), "Channel mix, axis_throttle");
     EXPECT_EQ(DescribeProfileChange(R"({"mappings":{}})", R"({"mappings":{"a":1}})"), "Axis mapping, a");
     EXPECT_EQ(DescribeProfileChange("{}", R"({"mappings":{},"haptic_targets":[]})"), "Several edits");
+}
+
+TEST(RegistryChangeLabel, NamesProtocolsAndFields) {
+    const std::string empty = "{}";
+    const std::string def = R"({"definitions":{"1":{"name":"Car"}}})";
+    EXPECT_EQ(DescribeRegistryChange(empty, def), "Create protocol Car");
+    EXPECT_EQ(DescribeRegistryChange(def, empty), "Delete protocol Car");
+    const std::string field = R"({"output":[{"id":"x","label":"X"}]})";
+    const std::string edited = R"({"output":[{"id":"x","label":"Y"}]})";
+    EXPECT_EQ(DescribeRegistryChange(empty, field), "Create field X");
+    EXPECT_EQ(DescribeRegistryChange(field, edited), "Edit field Y");
+    EXPECT_EQ(DescribeRegistryChange(field, empty), "Delete field X");
 }

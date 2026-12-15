@@ -14,13 +14,13 @@
 #include <string>
 #include <utility>
 
-class SnapshotHistory {
+template <class State = std::string> class BasicSnapshotHistory {
   public:
-    explicit SnapshotHistory(size_t limit = 50) : m_limit(limit) {}
+    explicit BasicSnapshotHistory(size_t limit = 50) : m_limit(limit) {}
 
     // `describe(before, after)` names the change for the button tooltip.
     template <typename Describe>
-    void Observe(const std::string& document, const std::string& state, bool busy, Describe&& describe) {
+    void Observe(const std::string& document, const State& state, bool busy, Describe&& describe) {
         if (!m_started || document != m_document) {
             m_started = true;
             m_document = document;
@@ -37,8 +37,8 @@ class SnapshotHistory {
     }
 
     // The state to apply, or nothing.
-    std::optional<std::string> Undo() { return Step(m_undo, m_redo); }
-    std::optional<std::string> Redo() { return Step(m_redo, m_undo); }
+    std::optional<State> Undo() { return Step(m_undo, m_redo); }
+    std::optional<State> Redo() { return Step(m_redo, m_undo); }
 
     bool CanUndo() const { return !m_undo.empty(); }
     bool CanRedo() const { return !m_redo.empty(); }
@@ -47,11 +47,11 @@ class SnapshotHistory {
 
   private:
     struct Entry {
-        std::string state;
+        State state;
         std::string label;
     };
 
-    std::optional<std::string> Step(std::deque<Entry>& from, std::deque<Entry>& to) {
+    std::optional<State> Step(std::deque<Entry>& from, std::deque<Entry>& to) {
         if (from.empty()) return std::nullopt;
         Entry entry = std::move(from.back());
         from.pop_back();
@@ -63,7 +63,9 @@ class SnapshotHistory {
     size_t m_limit;
     bool m_started = false;
     std::string m_document;
-    std::string m_current;
+    State m_current{};
     std::deque<Entry> m_undo;
     std::deque<Entry> m_redo;
 };
+
+using SnapshotHistory = BasicSnapshotHistory<>;

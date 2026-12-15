@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ProtocolRegistry.h"
+
 /**
  * ProtocolEditorWindow
  *
@@ -17,7 +19,7 @@
  */
 #include <string>
 #include <vector>
-#include "../Core/UndoRedo.h"
+#include "../Core/SnapshotHistory.h"
 #include "../Core/BackupManager.h"
 #include "ProtocolDefinition.h"
 
@@ -112,14 +114,19 @@ private:
     static std::vector<std::string> CollectFieldUsages(const std::string& fieldId);
 
     // -- Undo/Redo command executors ------------------------------------------
-    static void ExecuteDeleteField(const FieldDescriptor& fieldToDelete, std::vector<RemovedProtocolField>&& removedFields, bool isInputCatalog);
+    static void ExecuteDeleteField(const std::string& fieldId, bool isInputCatalog);
+    static void ObserveHistory();
+    static void StepHistory(bool redo);
     static void ExecuteRenameCategory(const std::string& oldName, const std::string& newName);
     static void ExecuteMergeCategories(const std::string& sourceCategory, const std::string& targetCategory);
 
     // -- State variables ------------------------------------------------------
 
     // Core managers
-    static inline UndoRedoManager s_undoManager{50};
+    static inline BasicSnapshotHistory<ProtocolRegistry::Snapshot> s_history{50};
+    static inline ProtocolRegistry::Snapshot s_snapshot;
+    static inline unsigned s_seenEdit = 0;
+    static inline unsigned s_seenLoad = 0;
     static inline BackupManager   s_backupManager{"./backups", 10};
 
     // Selection and general state

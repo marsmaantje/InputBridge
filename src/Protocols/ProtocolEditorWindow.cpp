@@ -18,6 +18,7 @@
 #include <string>
 #include <unordered_set>
 #include "FieldOrdering.h"
+#include "RegistryChangeLabel.h"
 #include <vector>
 #include <filesystem>
 #include <fstream>
@@ -650,17 +651,60 @@ static void CloseModalOnEscape() {
         ImGui::CloseCurrentPopup();
 }
 
+void ProtocolEditorWindow::ObserveHistory() {
+    auto& registry = ProtocolRegistry::GetInstance();
+    const bool busy = ImGui::IsAnyItemActive();
+    // Snapshots are only taken after a save, not every frame.
+    if (s_seenLoad != registry.LoadCount() || (!busy && s_seenEdit != registry.EditCount())) {
+        s_snapshot = registry.TakeSnapshot();
+        s_seenLoad = registry.LoadCount();
+        s_seenEdit = registry.EditCount();
+    }
+    s_history.Observe(std::to_string(s_seenLoad), s_snapshot, busy,
+                      [](const ProtocolRegistry::Snapshot& a, const ProtocolRegistry::Snapshot& b) {
+                          return DescribeRegistryChange(a.key, b.key);
+                      });
+}
+
+void ProtocolEditorWindow::StepHistory(bool redo) {
+    const auto state = redo ? s_history.Redo() : s_history.Undo();
+    if (!state) return;
+
+    auto& registry = ProtocolRegistry::GetInstance();
+    auto& defs = registry.GetDefinitions();
+    const std::string selected =
+        s_selectedIndex >= 0 && s_selectedIndex < (int)defs.size() ? defs[s_selectedIndex].id : "";
+    std::vector<std::string> previous;
+    for (const auto& d : defs) previous.push_back(d.id);
+
+    registry.RestoreSnapshot(*state);
+
+    // Keep the same protocol selected; show one the undo brought back.
+    s_selectedIndex = std::min(s_selectedIndex, (int)defs.size() - 1);
+    for (int i = 0; i < (int)defs.size(); ++i)
+        if (defs[i].id == selected) s_selectedIndex = i;
+    for (int i = 0; i < (int)defs.size(); ++i)
+        if (std::find(previous.begin(), previous.end(), defs[i].id) == previous.end()) s_selectedIndex = i;
+
+    // The restore saved files itself; that is not a new edit.
+    s_snapshot = *state;
+    s_seenEdit = registry.EditCount();
+}
+
 void ProtocolEditorWindow::DrawContent() {
     if (!s_settingsLoaded) {
         LoadSettings();
         s_settingsLoaded = true;
     }
 
-    // -- Keyboard Shortcuts ---------------------------------------------------
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z))
-        s_undoManager.Undo();
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y) || ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z))
-        s_undoManager.Redo();
+    // -- History --------------------------------------------------------------
+    ObserveHistory();
+    const bool busy = ImGui::IsAnyItemActive(); // a text box keeps Ctrl+Z
+    if (!busy && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z))
+        StepHistory(false);
+    if (!busy && (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y) ||
+                  ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)))
+        StepHistory(true);
 
     // Handle drag-and-drop of .json files onto the window
     if (ImGui::BeginDragDropTarget()) {
@@ -697,19 +741,19 @@ void ProtocolEditorWindow::DrawContent() {
 
     const char* modName = ImGui::GetIO().ConfigMacOSXBehaviors ? "Cmd" : "Ctrl";
 
-    const bool canUndo = s_undoManager.CanUndo();
+    const bool canUndo = s_history.CanUndo();
     if (!canUndo) ImGui::BeginDisabled();
-    if (WrapButton("Undo")) s_undoManager.Undo();
+    if (WrapButton("Undo")) StepHistory(false);
     if (!canUndo) ImGui::EndDisabled();
     if (ImGui::IsItemHovered() && canUndo)
-        ImGui::SetTooltip("Undo: %s (%s+Z)", s_undoManager.GetUndoDescription().c_str(), modName);
+        ImGui::SetTooltip("Undo: %s (%s+Z)", s_history.UndoLabel().c_str(), modName);
 
-    const bool canRedo = s_undoManager.CanRedo();
+    const bool canRedo = s_history.CanRedo();
     if (!canRedo) ImGui::BeginDisabled();
-    if (WrapButton("Redo")) s_undoManager.Redo();
+    if (WrapButton("Redo")) StepHistory(true);
     if (!canRedo) ImGui::EndDisabled();
     if (ImGui::IsItemHovered() && canRedo)
-        ImGui::SetTooltip("Redo: %s (%s+Y or %s+Shift+Z)", s_undoManager.GetRedoDescription().c_str(), modName, modName);
+        ImGui::SetTooltip("Redo: %s (%s+Y or %s+Shift+Z)", s_history.RedoLabel().c_str(), modName, modName);
 
     if (WrapButton("Backups...")) s_showBackupModal = true;
 
@@ -1418,48 +1462,20 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                             // exclusion list so it is hidden from the picker.
                             if (pf) {
                                 CreateBackupBeforeOperation("hide field '" + fd.id + "' from protocol");
-                                ProtocolField fieldCopy = *pf;
                                 std::string defId = def.id;
                                 std::string fieldId = fd.id;
-                                s_undoManager.ExecuteCommand(std::make_unique<LambdaCommand>(
-                                    "Hide field '" + fd.label + "' from protocol",
-                                    [&registry, defId, fieldId]() {
-                                        if (auto* d = registry.FindById(defId)) {
-                                            auto it = std::remove_if(d->fields.begin(), d->fields.end(),
-                                                [&](const ProtocolField& f) { return f.fieldId == fieldId; });
-                                            if (it != d->fields.end()) {
-                                                d->fields.erase(it, d->fields.end());
-                                            }
-                                            // Hide from this protocol's picker.
-                                            if (std::find(d->excludedFieldIds.begin(),
-                                                          d->excludedFieldIds.end(),
-                                                          fieldId) == d->excludedFieldIds.end()) {
-                                                d->excludedFieldIds.push_back(fieldId);
-                                            }
-                                            registry.SaveDefinition(*d);
-                                        }
-                                    },
-                                    [&registry, defId, fieldId, fieldCopy]() {
-                                        if (auto* d = registry.FindById(defId)) {
-                                            d->fields.push_back(fieldCopy);
-                                            d->excludedFieldIds.erase(
-                                                std::remove(d->excludedFieldIds.begin(),
-                                                            d->excludedFieldIds.end(), fieldId),
-                                                d->excludedFieldIds.end());
-                                            registry.SaveDefinition(*d);
-                                        }
-                                    }
-                                ));
+                                if (auto* d = registry.FindById(defId)) {
+                                    std::erase_if(d->fields,
+                                                  [&](const ProtocolField& f) { return f.fieldId == fieldId; });
+                                    if (std::find(d->excludedFieldIds.begin(), d->excludedFieldIds.end(), fieldId) ==
+                                        d->excludedFieldIds.end())
+                                        d->excludedFieldIds.push_back(fieldId);
+                                    registry.SaveDefinition(*d);
+                                }
                             }
                         } else {
                             CreateBackupBeforeOperation("delete field '" + fd.id + "'");
-                            std::vector<RemovedProtocolField> removedFields;
-                            for (auto& d : registry.GetDefinitions()) {
-                                for (const auto& f : d.fields) {
-                                    if (f.fieldId == fd.id) removedFields.push_back({d.id, f});
-                                }
-                            }
-                            ExecuteDeleteField(fd, std::move(removedFields), isInputCatalog);
+                            ExecuteDeleteField(fd.id, isInputCatalog);
                             fieldDeleted = true;
                         }
                     }
@@ -2385,77 +2401,24 @@ bool ProtocolEditorWindow::ValidateAndImportProtocol(const std::string& filePath
 // Undo/Redo Command Executors
 // ═══════════════════════════════════════════════════════════════════════════
 
-void ProtocolEditorWindow::ExecuteDeleteField(const FieldDescriptor& fieldToDelete, std::vector<RemovedProtocolField>&& removedFields, bool isInputCatalog) {
+void ProtocolEditorWindow::ExecuteDeleteField(const std::string& fieldId, bool isInputCatalog) {
     auto& registry = ProtocolRegistry::GetInstance();
+    const std::string id = fieldId; // the descriptor it came from is about to go
 
-    s_undoManager.ExecuteCommand(std::make_unique<LambdaCommand>(
-        "Delete field '" + fieldToDelete.label + "'",
-        [&registry, id = fieldToDelete.id, isInputCatalog]() {
-            // Delete from the catalog the row came from.
-            if (isInputCatalog) registry.DeleteInputField(id);
-            else                registry.DeleteOutputField(id);
-
-            // Delete from all definitions
-            for (auto& def : registry.GetDefinitions()) {
-                auto& fields = def.fields;
-                auto it = std::remove_if(fields.begin(), fields.end(),
-                    [&](const ProtocolField& pf) { return pf.fieldId == id; });
-                if (it != fields.end()) {
-                    fields.erase(it, fields.end());
-                    registry.SaveDefinition(def);
-                }
-            }
-        },
-        [&registry, fieldToDelete, isInputCatalog, removedFields = std::move(removedFields)]() {
-            // Restore to the same catalog.
-            if (isInputCatalog) registry.AddInputField(fieldToDelete);
-            else                registry.AddOutputField(fieldToDelete);
-
-            // Restore to definitions
-            for (const auto& rf : removedFields) {
-                if (auto* def = registry.FindById(rf.defId)) {
-                    def->fields.push_back(rf.field);
-                    registry.SaveDefinition(*def);
-                }
-            }
-        }
-    ));
+    // Delete from the catalog the row came from, then from all definitions.
+    if (isInputCatalog) registry.DeleteInputField(id);
+    else                registry.DeleteOutputField(id);
+    for (auto& def : registry.GetDefinitions())
+        if (std::erase_if(def.fields, [&](const ProtocolField& pf) { return pf.fieldId == id; }))
+            registry.SaveDefinition(def);
 }
 
 void ProtocolEditorWindow::ExecuteRenameCategory(const std::string& oldName, const std::string& newName) {
-    auto& registry = ProtocolRegistry::GetInstance();
-
-    s_undoManager.ExecuteCommand(std::make_unique<LambdaCommand>(
-        "Rename category '" + oldName + "' to '" + newName + "'",
-        [oldName, newName, &registry]() { registry.RenameCategory(oldName, newName); },
-        [oldName, newName, &registry]() { registry.RenameCategory(newName, oldName); }
-    ));
+    ProtocolRegistry::GetInstance().RenameCategory(oldName, newName);
 }
 
 void ProtocolEditorWindow::ExecuteMergeCategories(const std::string& srcCat, const std::string& tgtCat) {
-    auto& registry = ProtocolRegistry::GetInstance();
-
-    // Snapshot for undo: the moved fields and the created categories.
-    std::vector<std::string> movedIds;
-    for (const auto& f : registry.GetOutputFields())
-        if (f.category == srcCat) movedIds.push_back(f.id);
-    for (const auto& f : registry.GetInputFields())
-        if (f.category == srcCat) movedIds.push_back(f.id);
-    const auto stored = registry.GetStoredCategories();
-
-    s_undoManager.ExecuteCommand(std::make_unique<LambdaCommand>(
-        "Merge '" + srcCat + "' into '" + tgtCat + "'",
-        [srcCat, tgtCat, &registry]() { registry.MergeCategory(srcCat, tgtCat); },
-        [srcCat, movedIds, stored, &registry]() {
-            auto restore = [&](const std::vector<FieldDescriptor>& fields) {
-                for (auto& f : const_cast<std::vector<FieldDescriptor>&>(fields))
-                    if (std::find(movedIds.begin(), movedIds.end(), f.id) != movedIds.end()) f.category = srcCat;
-            };
-            restore(registry.GetOutputFields());
-            restore(registry.GetInputFields());
-            registry.SetStoredCategories(stored);
-        }
-    ));
+    ProtocolRegistry::GetInstance().MergeCategory(srcCat, tgtCat);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

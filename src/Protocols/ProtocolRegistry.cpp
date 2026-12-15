@@ -35,6 +35,7 @@ ProtocolRegistry::ProtocolRegistry() {
 // --- Public API --------------------------------------------------------------
 
 void ProtocolRegistry::LoadAll() {
+    ++m_LoadCount;
     EnsureDirectories();
     LoadFieldCatalog();
     // Re-save immediately so any stale entries that were blocked by the
@@ -59,6 +60,7 @@ const std::vector<FieldDescriptor>& ProtocolRegistry::GetInputFields() const {
 }
 
 void ProtocolRegistry::ReloadFieldCatalog() {
+    ++m_LoadCount;
     LoadBuiltinCatalog();
     LoadFieldCatalog();
 }
@@ -76,6 +78,59 @@ void AddFieldTo(std::vector<FieldDescriptor>& catalog,
     added.isBuiltIn = false;
     added.isSystem  = false;
     catalog.push_back(std::move(added));
+}
+
+json DefinitionToJson(const ProtocolDefinition& def, const std::vector<FieldDescriptor>& outputFields,
+                      const std::vector<FieldDescriptor>& inputFields) {
+    json j;
+    j["id"]        = def.id;
+    j["name"]      = def.name;
+    j["transport"] = (def.transport == ProtocolTransport::OSC) ? "osc" : "websocket";
+    j["direction"] = (def.direction == ProtocolDirection::Send) ? "send" : "receive";
+    j["active"]    = def.active;
+
+    j["osc"]["host"]     = def.oscHost;
+    j["osc"]["sendPort"] = def.oscSendPort;
+    j["osc"]["recvPort"] = def.oscRecvPort;
+    j["ws"]["port"]      = def.wssPort;
+
+    json fieldsArr = json::array();
+    for (const auto& f : def.fields) {
+        json fj;
+        fj["fieldId"] = f.fieldId;
+        fj["oscPath"] = f.oscPath;
+        fj["wsKey"]   = f.wsKey;
+        if (f.order > 0) fj["order"] = f.order;
+        fj["enabled"] = f.enabled;
+
+        // Embed inline field definition for non-built-in fields so that the
+        // stored definition file is self-describing.
+        const FieldDescriptor* desc = nullptr;
+        for (const auto& fd : outputFields) if (fd.id == f.fieldId) { desc = &fd; break; }
+        if (!desc) for (const auto& fd : inputFields) if (fd.id == f.fieldId) { desc = &fd; break; }
+        if (desc && !desc->isBuiltIn) {
+            fj["label"]    = desc->label;
+            fj["category"] = desc->category;
+            fj["type"]     = (desc->type == FieldType::DigitalButton) ? "digital" : "analog";
+        }
+
+        fieldsArr.push_back(fj);
+    }
+    j["fields"] = fieldsArr;
+
+    // Per-protocol exclusions, only write the keys when non-empty so that
+    // the vast majority of definition files stay clean.
+    if (!def.excludedFieldIds.empty()) {
+        json arr = json::array();
+        for (const auto& s : def.excludedFieldIds) arr.push_back(s);
+        j["excluded_fields"] = arr;
+    }
+    if (!def.excludedCategories.empty()) {
+        json arr = json::array();
+        for (const auto& s : def.excludedCategories) arr.push_back(s);
+        j["excluded_categories"] = arr;
+    }
+    return j;
 }
 
 bool UpdateFieldIn(std::vector<FieldDescriptor>& catalog,
@@ -132,6 +187,7 @@ void ProtocolRegistry::DeleteInputField(const std::string& id) {
 }
 
 void ProtocolRegistry::SaveFieldCatalog() {
+    ++m_EditCount;
     json j;
 
     // Writes one catalog section: custom fields as themselves, built-ins only
@@ -165,6 +221,46 @@ void ProtocolRegistry::SaveFieldCatalog() {
     std::string path = GetProtocolsDir() + "input_fields.json";
     std::ofstream ofs(path);
     if (ofs) ofs << j.dump(4);
+}
+
+ProtocolRegistry::Snapshot ProtocolRegistry::TakeSnapshot() const {
+    Snapshot snap{"", m_outputFields, m_inputFields, m_outputCategories, m_inputCategories, m_definitions};
+    json key;
+    for (const auto& f : m_outputFields) key["output"].push_back(FieldCatalogJson::SerializeField(f, true));
+    for (const auto& f : m_inputFields) key["input"].push_back(FieldCatalogJson::SerializeField(f, true));
+    key["output_categories"] = CategoryCatalog::Serialize(m_outputCategories);
+    key["input_categories"]  = CategoryCatalog::Serialize(m_inputCategories);
+    for (const auto& def : m_definitions) {
+        json j = DefinitionToJson(def, m_outputFields, m_inputFields);
+        j.erase("active"); // running state is not an edit
+        key["definitions"][def.id] = std::move(j);
+    }
+    snap.key = key.dump();
+    return snap;
+}
+
+void ProtocolRegistry::RestoreSnapshot(const Snapshot& snapshot) {
+    const auto before = TakeSnapshot();
+    const auto oldKey = json::parse(before.key), newKey = json::parse(snapshot.key);
+
+    m_outputFields     = snapshot.outputFields;
+    m_inputFields      = snapshot.inputFields;
+    m_outputCategories = snapshot.outputCategories;
+    m_inputCategories  = snapshot.inputCategories;
+    SaveFieldCatalog(); // first: definitions embed custom fields from it
+
+    for (const auto& old : before.definitions) {
+        const bool kept = std::any_of(snapshot.definitions.begin(), snapshot.definitions.end(),
+                                      [&](const ProtocolDefinition& d) { return d.id == old.id; });
+        if (!kept) DeleteDefinition(old.id);
+    }
+    m_definitions = snapshot.definitions;
+    for (auto& def : m_definitions) {
+        for (const auto& old : before.definitions)
+            if (old.id == def.id) def.active = old.active;
+        const auto pointer = json::json_pointer("/definitions") / def.id;
+        if (!oldKey.contains(pointer) || oldKey.at(pointer) != newKey.at(pointer)) SaveDefinition(def);
+    }
 }
 
 std::vector<std::string> ProtocolRegistry::GetCategoryNames(bool inputCatalog) const {
@@ -516,6 +612,7 @@ std::string ProtocolRegistry::ImportDefinition(const std::string& path) {
 }
 
 void ProtocolRegistry::DeleteDefinition(const std::string& id) {
+    ++m_EditCount;
     // Remove file
     std::string path = GetDefsDir() + id + ".json";
     fs::remove(path);
@@ -531,54 +628,8 @@ void ProtocolRegistry::SaveDefinition(const ProtocolDefinition& def) {
     EnsureDirectories();
     std::string path = GetDefsDir() + def.id + ".json";
 
-    json j;
-    j["id"]        = def.id;
-    j["name"]      = def.name;
-    j["transport"] = (def.transport == ProtocolTransport::OSC) ? "osc" : "websocket";
-    j["direction"] = (def.direction == ProtocolDirection::Send) ? "send" : "receive";
-    j["active"]    = def.active;
-
-    j["osc"]["host"]     = def.oscHost;
-    j["osc"]["sendPort"] = def.oscSendPort;
-    j["osc"]["recvPort"] = def.oscRecvPort;
-    j["ws"]["port"]      = def.wssPort;
-
-    json fieldsArr = json::array();
-    for (const auto& f : def.fields) {
-        json fj;
-        fj["fieldId"] = f.fieldId;
-        fj["oscPath"] = f.oscPath;
-        fj["wsKey"]   = f.wsKey;
-        if (f.order > 0) fj["order"] = f.order;
-        fj["enabled"] = f.enabled;
-
-        // Embed inline field definition for non-built-in fields so that the
-        // stored definition file is self-describing.
-        const FieldDescriptor* desc = nullptr;
-        for (const auto& fd : m_outputFields) if (fd.id == f.fieldId) { desc = &fd; break; }
-        if (!desc) for (const auto& fd : m_inputFields) if (fd.id == f.fieldId) { desc = &fd; break; }
-        if (desc && !desc->isBuiltIn) {
-            fj["label"]    = desc->label;
-            fj["category"] = desc->category;
-            fj["type"]     = (desc->type == FieldType::DigitalButton) ? "digital" : "analog";
-        }
-
-        fieldsArr.push_back(fj);
-    }
-    j["fields"] = fieldsArr;
-
-    // Per-protocol exclusions, only write the keys when non-empty so that
-    // the vast majority of definition files stay clean.
-    if (!def.excludedFieldIds.empty()) {
-        json arr = json::array();
-        for (const auto& s : def.excludedFieldIds) arr.push_back(s);
-        j["excluded_fields"] = arr;
-    }
-    if (!def.excludedCategories.empty()) {
-        json arr = json::array();
-        for (const auto& s : def.excludedCategories) arr.push_back(s);
-        j["excluded_categories"] = arr;
-    }
+    ++m_EditCount;
+    const json j = DefinitionToJson(def, m_outputFields, m_inputFields);
 
     std::ofstream ofs(path);
     if (ofs) {
