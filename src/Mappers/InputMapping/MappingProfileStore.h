@@ -29,6 +29,15 @@ class MappingProfileStore {
     void LoadConfig(const PreferencesManager& prefs);
     void SaveConfig(const PreferencesManager& prefs) const;
 
+    // -- Undo support -----------------------------------------------------
+    // The editable mappings of a profile (not server settings or live state).
+    std::string EditState(const MappingProfile& profile) const;
+    // Puts an EditState() back into the current profile and saves it. Devices
+    // that are not connected come back unbound and rebind when plugged in.
+    void RestoreEditState(const std::string& state);
+    // Changes when profiles are loaded, created, renamed or deleted.
+    unsigned Revision() const { return m_Revision; }
+
     // -- Profile lifecycle ------------------------------------------------
     // Creates a new profile named `name`, snapshots current server settings
     // into it, persists it, and activates it. Returns its index.
@@ -94,6 +103,7 @@ class MappingProfileStore {
     std::vector<MappingProfile> m_Profiles;
     int m_SelectedProfileIndex = -1;
     int m_SelectedProtocolView = 0; // 0: OSC, 1: WebSocket
+    unsigned m_Revision = 0;
 };
 
 } // namespace InputMapping

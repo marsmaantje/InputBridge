@@ -1,6 +1,7 @@
 #include "InputMapperUI.h"
 
 #include "ConstantOutputs.h"
+#include "ProfileChangeLabel.h"
 #include "InputSignalProcessing.h"
 #include "MappingProfileStore.h"
 #include "OutputRange.h"
@@ -185,6 +186,39 @@ void InputMapperUI::DrawProtocolViewSelector(const char* comboId, bool oscActive
     ImGui::SameLine();
     ImGui::TextDisabled("(?)");
     if (ImGui::IsItemHovered()) ImGui::SetItemTooltip("%s", tooltip);
+}
+
+void InputMapperUI::DrawUndoControls() {
+    MappingProfile* profile = m_Store.CurrentProfile();
+    const std::string document =
+        profile ? std::to_string(m_Store.Revision()) + "/" + profile->name : std::string();
+    const bool busy = ImGui::IsAnyItemActive();
+    m_History.Observe(document, profile ? m_Store.EditState(*profile) : std::string(), busy,
+                      DescribeProfileChange);
+    if (!profile) return;
+
+    // A held widget (a text box above all) keeps Ctrl+Z for itself.
+    bool undo = !busy && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z);
+    bool redo = !busy && (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y) ||
+                          ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z));
+    const char* mod = ImGui::GetIO().ConfigMacOSXBehaviors ? "Cmd" : "Ctrl";
+
+    ImGui::BeginDisabled(!m_History.CanUndo());
+    if (ImGui::Button("Undo")) undo = true;
+    ImGui::EndDisabled();
+    if (m_History.CanUndo()) ImGui::SetItemTooltip("Undo: %s (%s+Z)", m_History.UndoLabel().c_str(), mod);
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!m_History.CanRedo());
+    if (ImGui::Button("Redo")) redo = true;
+    ImGui::EndDisabled();
+    if (m_History.CanRedo())
+        ImGui::SetItemTooltip("Redo: %s (%s+Y or %s+Shift+Z)", m_History.RedoLabel().c_str(), mod, mod);
+
+    const auto state = undo ? m_History.Undo() : redo ? m_History.Redo() : std::nullopt;
+    if (state) {
+        m_Listener.CancelListening();
+        m_Store.RestoreEditState(*state);
+    }
 }
 
 void InputMapperUI::DrawProfileSelector() {
@@ -705,6 +739,7 @@ void GarbageCollectToggleStates(MappingProfile& profile) {
 } // namespace
 
 void InputMapperUI::DrawMappingContent() {
+    DrawUndoControls();
     ImGui::Separator();
     auto* profilePtr = m_Store.CurrentProfile();
     if (!profilePtr) {

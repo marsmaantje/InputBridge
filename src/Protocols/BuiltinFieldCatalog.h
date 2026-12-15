@@ -103,6 +103,12 @@ inline std::vector<FieldDescriptor> BuildOutputFields() {
     add("sensor_touch2_p",    "Touch 2 Pressure",    "Sensors: Touchpad", FieldType::AnalogAxis,    "/sensor/touch2/pressure","touch2_pressure");
     add("sensor_touch_active","Touch Active",        "Sensors: Touchpad", FieldType::DigitalButton, "/sensor/touch/active",   "touch_active");
 
+    // Appended in 6e so that earlier order numbers do not move.
+    add("btn_flare", "Flare", "Digital: Other", FieldType::DigitalButton, "/input/flare", "flare");
+    add("input_power_up", "Power Up", "Digital: Other", FieldType::DigitalButton, "/input/powerup", "input_powerup");
+    add("unflip", "Unflip", "Digital: Vehicle", FieldType::DigitalButton, "/input/unflip", "unflip");
+    add("connection_established", "Connection Established", "Digital: Other", FieldType::DigitalButton, "/input/connection_established", "connection_established");
+
     return fields;
 }
 

@@ -56,6 +56,7 @@ class InputMapper {
     void DrawMappingContent() { m_UI.DrawMappingContent(); }
     void DrawOutputProtocolSelector() { m_UI.DrawOutputProtocolSelector(); }
     void DrawInputProtocolSelector() { m_UI.DrawInputProtocolSelector(); }
+    void DrawUndoControls() { m_UI.DrawUndoControls(); }
 
     bool Update(bool dynamic_rate);
     std::string GetOutputPreview();

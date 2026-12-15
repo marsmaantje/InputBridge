@@ -111,7 +111,7 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | 3. Haptic command reference | 3 | M | Code complete; Output pane reference seen by the reporter, its height fix and the Protocols editor line not yet seen |
 | 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Complete; Diagnostics page and side by side view (16) confirmed by the reporter |
 | 5. Constant outputs | 11 | M | Code complete and tested; `Constant Outputs` section in the Input pane not yet seen in the running app |
-| 6. Editable field and category catalog | 5, 6, 7, 8 | L | 6a code complete and tested; reset to defaults and editing a shipped field confirmed by the reporter, the missing-field row not yet seen; 6b code complete and tested, not yet seen in the running app; 6c coded (see 4n), not yet built in full or seen; 6d coded (see 4o), not yet built in full or seen; 6e not started |
+| 6. Editable field and category catalog | 5, 6, 7, 8 | L | 6a code complete and tested; reset to defaults and editing a shipped field confirmed by the reporter, the missing-field row not yet seen; 6b code complete and tested, not yet seen in the running app; 6c coded (see 4n), not yet built in full or seen; 6d coded (see 4o), not yet built in full or seen; 6e coded (see 4p) |
 | 7. Undo and redo everywhere | 17 | M | Not started |
 | 8. Application icon | 4 | M | Not started |
 | 9. Portable controller mappings | 12, 19 | M to L | Not started |
@@ -229,7 +229,9 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 - Stage 6b: the new Edit button layout on every row, the type-change confirmation and the haptic Create/Edit path in the running app (see 4m).
 - Stage 5 fixes and stage 6c (see 4n): full build, `ctest` and on-screen check.
 - Stage 6d (see 4o): full build, `ctest` and on-screen check.
-- Stages 6e to 10: not started.
+- Stage 6e (see 4p): full `ctest`, and check the MPV definitions show no missing fields.
+- Stage 7a (see 4q): full build and on-screen check.
+- Stage 7b (protocol editor history) and stages 8 to 10: not started.
 
 ### 4k. Stage 5, constant outputs (14 December 2026)
 
@@ -285,6 +287,24 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 - Question 6: catalog order is the default and a definition entry may carry its own `order` (within the category). That override has no editor control; it is read from the definition JSON.
 - The Input pane, combos, preview and sending use the same list (`GetEnabledFields`), now sorted by category and field order rather than the order in the definition.
 - Tests: `tests/test_field_ordering.cpp`, 6 cases; 570 pass with g++ and SDL headers only (`test_backup_manager` and `test_preferences` not linked).
+
+### 4p. Stage 6e, docs and templates (15 December 2026)
+
+- Found on the way: the MPV definitions and templates used `input_power_up`, `unflip` and `btn_flare`, which were in no catalog and had no inline definition, so since 6a they showed as missing and were not sent. They are now shipped digital fields, which also fixes copies already seeded into user folders.
+- `connection_established` (stage 5 task) is shipped and listed in the Resonite definition. It sends nothing until a constant, for example `Client seen`, targets it. A definition already seeded on a user's machine is not updated; enable the field there in the editor.
+- The field tables in `protocols/README.md` are generated (`Protocols/FieldTableMarkdown.h`); categories and order are documented.
+- Tests: `tests/test_protocol_docs.cpp` (README matches the catalog; bundled files use known or inline fields; `IB_UPDATE_DOCS=1` rewrites the tables). 572 pass with g++ and SDL headers only (`test_backup_manager` and `test_preferences` not linked).
+
+### 4q. Stage 7a, undo and redo in the Input and Output panes (15 December 2026)
+
+Stage 7 is split: 7a is the profile panes, 7b the protocol editor.
+
+- `Core/SnapshotHistory.h` records snapshots of the profile's mappings (not server settings or live toggle states), so every edit is covered without a command for each. A change is recorded once no widget is held, so a drag is one entry. 50 entries.
+- The history is cleared when another profile is selected, or profiles are loaded, created, renamed or deleted.
+- Question 13: a binding to an unplugged device is restored unbound; its GUID is kept, so it rebinds when the device returns.
+- Undo saves the profile, and reopens haptic devices.
+- Buttons and shortcuts on the Input and Output pages; `Cmd` on macOS. Ctrl+Z is left to a text box while it is being edited.
+- Tests: `tests/test_snapshot_history.cpp`. The restore path itself has no test. 578 pass with g++ and SDL headers only (`test_backup_manager` and `test_preferences` not linked).
 
 ## 5. Recommended stages
 
@@ -466,7 +486,7 @@ Feedback 7, 5, 6 and 8. This is the largest change and touches the stored format
 
 6e. Docs and templates.
 
-- [ ] Update `protocols/README.md` (the field tables are generated from the shipped file), the five bundled definitions and the four templates.
+- [x] Update `protocols/README.md` (the field tables are generated from the shipped file), the five bundled definitions and the four templates.
 
 ### Stage 7: undo and redo everywhere (M)
 

@@ -264,10 +264,10 @@ void SerializeAnalogToDigitalMappings(const MappingProfile& profile, json& data)
     }
 }
 
-void SerializeChannelMixes(const MappingProfile& profile, json& data) {
+void SerializeChannelMixes(const MappingProfile& profile, json& data, bool keepEmpty = false) {
     data["channel_mixes"] = json::array();
     for (const auto& mix : profile.channelMixes) {
-        if (mix.target_field_id.empty() || mix.sources.empty()) continue;
+        if (!keepEmpty && (mix.target_field_id.empty() || mix.sources.empty())) continue;
         json srcs = json::array();
         for (const auto& ms : mix.sources) {
             json j = SerializeInputSource(ms.source);
@@ -404,6 +404,7 @@ std::filesystem::path MappingProfileStore::GetMappingsDirectory() {
 }
 
 void MappingProfileStore::LoadProfiles() {
+    ++m_Revision;
     m_Profiles.clear();
     try {
         auto dir = GetMappingsDirectory();
@@ -436,6 +437,41 @@ void MappingProfileStore::SaveProfile(const MappingProfile& profile) const {
         if (o) o << SerializeProfile(profile).dump(4);
     } catch (const std::exception& ex) {
         LOG_ERROR(kTag, "Failed to save profile: %s", ex.what());
+    }
+}
+
+std::string MappingProfileStore::EditState(const MappingProfile& profile) const {
+    json data;
+    data["name"] = profile.name;
+    SerializeOutputMappings(profile, data);
+    SerializeHapticTargets(profile, data);
+    SerializeButtonMappings(profile, data);
+    SerializeDigitalMappings(profile, data);
+    SerializeAnalogToDigitalMappings(profile, data);
+    SerializeChannelMixes(profile, data, /*keepEmpty=*/true);
+    SerializeConstantMappings(profile, data);
+    return data.dump();
+}
+
+void MappingProfileStore::RestoreEditState(const std::string& state) {
+    MappingProfile* profile = CurrentProfile();
+    if (!profile) return;
+    try {
+        MappingProfile restored = ParseProfile(json::parse(state));
+        // Close open haptic devices before the targets are replaced.
+        OutputMapper::GetInstance().SetActiveHapticTargets(nullptr);
+        profile->outputToInput            = std::move(restored.outputToInput);
+        profile->hapticTargets            = std::move(restored.hapticTargets);
+        profile->buttonMappings           = std::move(restored.buttonMappings);
+        profile->digitalMappings          = std::move(restored.digitalMappings);
+        profile->analogToDigitalMappings  = std::move(restored.analogToDigitalMappings);
+        profile->channelMixes             = std::move(restored.channelMixes);
+        profile->constantMappings         = std::move(restored.constantMappings);
+        HandleDeviceConnectionChange();
+        OutputMapper::GetInstance().SetActiveHapticTargets(&profile->hapticTargets);
+        SaveProfile(*profile);
+    } catch (const std::exception& ex) {
+        LOG_ERROR(kTag, "Failed to restore an undo state: %s", ex.what());
     }
 }
 
@@ -478,6 +514,7 @@ void MappingProfileStore::SaveConfig(const PreferencesManager& prefs) const {
 }
 
 int MappingProfileStore::CreateProfile(std::string_view name) {
+    ++m_Revision;
     MappingProfile p;
     p.name = std::string(name);
     SnapshotServerSettings(p);
@@ -501,6 +538,7 @@ bool MappingProfileStore::RenameProfile(int index, const std::string& newName) {
     auto oldPath = dir / (oldName + ".json");
     auto newPath = dir / (newName + ".json");
 
+    ++m_Revision;
     m_Profiles[index].name = newName;
     SaveProfile(m_Profiles[index]);
 
@@ -514,6 +552,7 @@ bool MappingProfileStore::RenameProfile(int index, const std::string& newName) {
 
 void MappingProfileStore::DeleteProfile(int index) {
     if (index < 0 || index >= (int)m_Profiles.size()) return;
+    ++m_Revision;
     try {
         auto p = GetMappingsDirectory() / (m_Profiles[index].name + ".json");
         if (std::filesystem::exists(p)) std::filesystem::remove(p);

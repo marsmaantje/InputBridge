@@ -280,6 +280,19 @@ target_include_directories(test_field_ordering PRIVATE ${IB_SRC} ${IB_JSON})
 target_link_libraries(test_field_ordering PRIVATE GTest::gtest_main)
 gtest_discover_tests(test_field_ordering)
 
+# test_protocol_docs -----------------------------------------------------------
+add_executable(test_protocol_docs test_protocol_docs.cpp)
+target_include_directories(test_protocol_docs PRIVATE ${IB_SRC} ${IB_JSON})
+target_compile_definitions(test_protocol_docs PRIVATE IB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_link_libraries(test_protocol_docs PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_protocol_docs)
+
+# test_snapshot_history --------------------------------------------------------
+add_executable(test_snapshot_history test_snapshot_history.cpp)
+target_include_directories(test_snapshot_history PRIVATE ${IB_SRC} ${IB_JSON})
+target_link_libraries(test_snapshot_history PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_snapshot_history)
+
 # test_category_catalog --------------------------------------------------------
 add_executable(test_category_catalog test_category_catalog.cpp)
 target_include_directories(test_category_catalog PRIVATE ${IB_SRC} ${IB_JSON})

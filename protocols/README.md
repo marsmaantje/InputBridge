@@ -12,6 +12,7 @@ protocols/
 │   ├── <id1>.json
 │   ├── <id2>.json
 │   └── ...
+├── templates/                 ← Starting points for new protocols
 └── README.md                  ← This file
 ```
 
@@ -97,6 +98,15 @@ path and key can change, and the field cannot be deleted. An entry without
 `"override": true` that reuses a shipped id is ignored, so an app update can
 always refresh the defaults.
 
+### Categories and order
+
+`input_fields.json` may also hold `output_categories` and `input_categories`,
+lists of `{ "name": "Pinball", "order": 1 }`. They record categories you
+created (so an empty one stays) and any order you set. Fields and categories
+with a positive `order` come first, by number; the rest sort by name. A field
+entry inside a protocol definition may carry its own `order`, which replaces
+the catalog number for that protocol.
+
 ### Missing fields
 
 A protocol definition that refers to a field id this build does not ship is
@@ -160,34 +170,151 @@ named protocol configuration.
 
 ---
 
+<!-- fields:start -->
 ## Built-in Output Fields (sent server → client)
 
 ### Analog Axes
-| ID | Label |
-|----|-------|
-| `axis_steering`   | Steering / Yaw |
-| `axis_throttle`   | Throttle |
-| `axis_clutch`     | Clutch |
-| `axis_brake`      | Brake |
-| `axis_handbrake`  | Handbrake |
-| `axis_pitch`      | Pitch |
-| `axis_roll`       | Roll |
-| `axis_collective` | Collective |
+
+| ID | Label | Type | OSC path | WebSocket key |
+|----|----|----|----|----|
+| `axis_steering` | Steering / Yaw | analog | `/input/yaw` | `yaw` |
+| `axis_throttle` | Throttle | analog | `/input/throttle` | `throttle` |
+| `axis_clutch` | Clutch | analog | `/input/clutch` | `clutch` |
+| `axis_brake` | Brake | analog | `/input/brake` | `brake` |
+| `axis_handbrake` | Handbrake | analog | `/input/handbrake` | `handbrake` |
+| `axis_pitch` | Pitch | analog | `/input/pitch` | `pitch` |
+| `axis_roll` | Roll | analog | `/input/roll` | `roll` |
+| `axis_collective` | Collective | analog | `/input/collective` | `collective` |
 
 ### Digital: Vehicle
-`btn_gear_up`, `btn_gear_down`, `btn_neutral`, `btn_reverse`,
-`btn_gear_1` … `btn_gear_6`, `btn_drive_fwd`, `btn_drive_bwd`,
-`btn_drive_awd`, `btn_drive_4wd`, `btn_difflock_f`, `btn_difflock_b`
+
+| ID | Label | Type | OSC path | WebSocket key |
+|----|----|----|----|----|
+| `btn_gear_up` | Gear Up | digital | `/input/gear_up` | `gear_up` |
+| `btn_gear_down` | Gear Down | digital | `/input/gear_down` | `gear_down` |
+| `btn_neutral` | Neutral | digital | `/input/neutral` | `neutral` |
+| `btn_reverse` | Reverse | digital | `/input/reverse` | `reverse` |
+| `btn_gear_1` | 1st Gear | digital | `/input/gear_1` | `gear_1` |
+| `btn_gear_2` | 2nd Gear | digital | `/input/gear_2` | `gear_2` |
+| `btn_gear_3` | 3rd Gear | digital | `/input/gear_3` | `gear_3` |
+| `btn_gear_4` | 4th Gear | digital | `/input/gear_4` | `gear_4` |
+| `btn_gear_5` | 5th Gear | digital | `/input/gear_5` | `gear_5` |
+| `btn_gear_6` | 6th Gear | digital | `/input/gear_6` | `gear_6` |
+| `btn_gear_7` | 7th Gear | digital | `/input/gear_7` | `gear_7` |
+| `btn_drive_fwd` | Drive FWD | digital | `/input/fwd` | `fwd` |
+| `btn_drive_bwd` | Drive BWD | digital | `/input/bwd` | `bwd` |
+| `btn_drive_awd` | Drive AWD | digital | `/input/awd` | `awd` |
+| `btn_drive_4wd` | Drive 4WD | digital | `/input/4wd` | `4wd` |
+| `btn_difflock_f` | Diff-lock Front | digital | `/input/difflock_front` | `difflock_front` |
+| `btn_difflock_b` | Diff-lock Rear | digital | `/input/difflock_rear` | `difflock_rear` |
+| `unflip` | Unflip | digital | `/input/unflip` | `unflip` |
 
 ### Digital: Lights
-`btn_lights`, `btn_beam`, `btn_parking`, `btn_fog`,
-`btn_turn_left`, `btn_turn_right`, `btn_hazard`
+
+| ID | Label | Type | OSC path | WebSocket key |
+|----|----|----|----|----|
+| `btn_lights` | Lights | digital | `/input/lights` | `lights` |
+| `btn_beam` | Low/High Beam | digital | `/input/beam` | `beam` |
+| `btn_parking` | Parking Light | digital | `/input/parking` | `parking` |
+| `btn_fog` | Fog Light | digital | `/input/fog` | `fog` |
+| `btn_turn_left` | Turn Left | digital | `/input/turn_left` | `turn_left` |
+| `btn_turn_right` | Turn Right | digital | `/input/turn_right` | `turn_right` |
+| `btn_hazard` | Hazard | digital | `/input/hazard` | `hazard` |
 
 ### Digital: Other
-`btn_horn`, `btn_cam_switch`, `btn_landing_gear`, `btn_boost`,
-`btn_jump`, `btn_weapon_main`, `btn_weapon_sec`, `btn_reload`
 
-### Battery Status
+| ID | Label | Type | OSC path | WebSocket key |
+|----|----|----|----|----|
+| `btn_engine` | Engine | digital | `/input/engine` | `engine` |
+| `btn_horn` | Horn | digital | `/input/horn` | `horn` |
+| `btn_cam_switch` | Camera Switch | digital | `/input/cam_switch` | `cam_switch` |
+| `btn_landing_gear` | Landing Gear | digital | `/input/landing_gear` | `landing_gear` |
+| `btn_boost` | Boost / Special | digital | `/input/boost` | `boost` |
+| `btn_jump` | Jump | digital | `/input/jump` | `jump` |
+| `btn_weapon_main` | Weapon Main | digital | `/input/weapon_main` | `weapon_main` |
+| `btn_weapon_sec` | Weapon Secondary | digital | `/input/weapon_sec` | `weapon_sec` |
+| `btn_reload` | Reload | digital | `/input/reload` | `reload` |
+| `btn_flare` | Flare | digital | `/input/flare` | `flare` |
+| `input_power_up` | Power Up | digital | `/input/powerup` | `input_powerup` |
+| `connection_established` | Connection Established | digital | `/input/connection_established` | `connection_established` |
+
+### Sensors: Gyroscope
+
+| ID | Label | Type | OSC path | WebSocket key |
+|----|----|----|----|----|
+| `sensor_gyro_x` | Gyro X (pitch) | analog | `/sensor/gyro/x` | `gyro_x` |
+| `sensor_gyro_y` | Gyro Y (yaw) | analog | `/sensor/gyro/y` | `gyro_y` |
+| `sensor_gyro_z` | Gyro Z (roll) | analog | `/sensor/gyro/z` | `gyro_z` |
+
+### Sensors: Accelerometer
+
+| ID | Label | Type | OSC path | WebSocket key |
+|----|----|----|----|----|
+| `sensor_accel_x` | Accel X (lateral) | analog | `/sensor/accel/x` | `accel_x` |
+| `sensor_accel_y` | Accel Y (vertical) | analog | `/sensor/accel/y` | `accel_y` |
+| `sensor_accel_z` | Accel Z (fore/aft) | analog | `/sensor/accel/z` | `accel_z` |
+
+### Sensors: Touchpad
+
+| ID | Label | Type | OSC path | WebSocket key |
+|----|----|----|----|----|
+| `sensor_touch_x` | Touch X (centered) | analog | `/sensor/touch/x` | `touch_x` |
+| `sensor_touch_y` | Touch Y (centered) | analog | `/sensor/touch/y` | `touch_y` |
+| `sensor_touch_p` | Touch Pressure | analog | `/sensor/touch/pressure` | `touch_pressure` |
+| `sensor_touch2_x` | Touch 2 X (centered) | analog | `/sensor/touch2/x` | `touch2_x` |
+| `sensor_touch2_y` | Touch 2 Y (centered) | analog | `/sensor/touch2/y` | `touch2_y` |
+| `sensor_touch2_p` | Touch 2 Pressure | analog | `/sensor/touch2/pressure` | `touch2_pressure` |
+| `sensor_touch_active` | Touch Active | digital | `/sensor/touch/active` | `touch_active` |
+
+## Built-in Input Fields (received client → server, haptic / rumble)
+
+### Haptic
+
+| ID | Label | Type | OSC path | WebSocket key |
+|----|----|----|----|----|
+| `haptic_rumble` | Rumble | analog | `/haptic/rumble` | `rumble` |
+| `haptic_constant` | Constant Force | analog | `/haptic/constant` | `constant` |
+| `haptic_periodic` | Periodic Effect | analog | `/haptic/periodic` | `periodic` |
+| `haptic_condition` | Condition Effect | analog | `/haptic/condition` | `condition` |
+| `haptic_gain` | Global Gain | analog | `/haptic/gain` | `gain` |
+| `xbox_trigger` | Xbox Impulse Trigger | analog | `/haptic/xbox/trigger` | `xbox_trigger` |
+
+### Adaptive Trigger
+
+| ID | Label | Type | OSC path | WebSocket key |
+|----|----|----|----|----|
+| `ds_trigger_left_feedback` | Left Trigger: Feedback | analog | `/haptic/dualsense/trigger/left/feedback` | `dualsense_trigger_left_feedback` |
+| `ds_trigger_right_feedback` | Right Trigger: Feedback | analog | `/haptic/dualsense/trigger/right/feedback` | `dualsense_trigger_right_feedback` |
+| `ds_trigger_left_weapon` | Left Trigger: Weapon | analog | `/haptic/dualsense/trigger/left/weapon` | `dualsense_trigger_left_weapon` |
+| `ds_trigger_right_weapon` | Right Trigger: Weapon | analog | `/haptic/dualsense/trigger/right/weapon` | `dualsense_trigger_right_weapon` |
+| `ds_trigger_left_vibration` | Left Trigger: Vibration | analog | `/haptic/dualsense/trigger/left/vibration` | `dualsense_trigger_left_vibration` |
+| `ds_trigger_right_vibration` | Right Trigger: Vibration | analog | `/haptic/dualsense/trigger/right/vibration` | `dualsense_trigger_right_vibration` |
+| `ds_trigger_left_slope_feedback` | Left Trigger: Slope Feedback | analog | `/haptic/dualsense/trigger/left/slope_feedback` | `dualsense_trigger_left_slope_feedback` |
+| `ds_trigger_right_slope_feedback` | Right Trigger: Slope Feedback | analog | `/haptic/dualsense/trigger/right/slope_feedback` | `dualsense_trigger_right_slope_feedback` |
+| `ds_trigger_left_multi_position_feedback` | Left Trigger: Multi-Position Feedback | analog | `/haptic/dualsense/trigger/left/multi_position_feedback` | `dualsense_trigger_left_multi_position_feedback` |
+| `ds_trigger_right_multi_position_feedback` | Right Trigger: Multi-Position Feedback | analog | `/haptic/dualsense/trigger/right/multi_position_feedback` | `dualsense_trigger_right_multi_position_feedback` |
+| `ds_trigger_left_multi_position_vibration` | Left Trigger: Multi-Position Vibration | analog | `/haptic/dualsense/trigger/left/multi_position_vibration` | `dualsense_trigger_left_multi_position_vibration` |
+| `ds_trigger_right_multi_position_vibration` | Right Trigger: Multi-Position Vibration | analog | `/haptic/dualsense/trigger/right/multi_position_vibration` | `dualsense_trigger_right_multi_position_vibration` |
+| `ds_trigger_left_bow` | Left Trigger: Bow | analog | `/haptic/dualsense/trigger/left/bow` | `dualsense_trigger_left_bow` |
+| `ds_trigger_right_bow` | Right Trigger: Bow | analog | `/haptic/dualsense/trigger/right/bow` | `dualsense_trigger_right_bow` |
+| `ds_trigger_left_galloping` | Left Trigger: Galloping | analog | `/haptic/dualsense/trigger/left/galloping` | `dualsense_trigger_left_galloping` |
+| `ds_trigger_right_galloping` | Right Trigger: Galloping | analog | `/haptic/dualsense/trigger/right/galloping` | `dualsense_trigger_right_galloping` |
+| `ds_trigger_left_machine` | Left Trigger: Machine | analog | `/haptic/dualsense/trigger/left/machine` | `dualsense_trigger_left_machine` |
+| `ds_trigger_right_machine` | Right Trigger: Machine | analog | `/haptic/dualsense/trigger/right/machine` | `dualsense_trigger_right_machine` |
+| `ds_trigger_left_off` | Left Trigger: Off | analog | `/haptic/dualsense/trigger/left/off` | `dualsense_trigger_left_off` |
+| `ds_trigger_right_off` | Right Trigger: Off | analog | `/haptic/dualsense/trigger/right/off` | `dualsense_trigger_right_off` |
+
+### Rumble
+
+| ID | Label | Type | OSC path | WebSocket key |
+|----|----|----|----|----|
+| `rumble_left` | Rumble Left Motor | analog | `/rumble/left` | `rumble_left` |
+| `rumble_right` | Rumble Right Motor | analog | `/rumble/right` | `rumble_right` |
+<!-- fields:end -->
+
+---
+
+## Battery Status
 These fields are automatically broadcast for all connected devices.
 
 | Path Suffix | Type | Description |
@@ -199,20 +326,9 @@ These fields are automatically broadcast for all connected devices.
 
 *Broadcast as `/device/<index>/battery/...` (e.g., `/device/0/battery/level`)*
 
+---
 
-## Built-in Input Fields (received client → server, haptic / rumble)
-
-| ID | Label |
-|----|-------|
-| `haptic_rumble`      | Rumble |
-| `haptic_constant`    | Constant Force |
-| `haptic_periodic`    | Periodic Effect |
-| `haptic_condition`   | Condition Effect |
-| `haptic_gain`        | Global Gain |
-| `rumble_left`        | Rumble Left Motor |
-| `rumble_right`       | Rumble Right Motor |
-
-### OSC Haptic Subchannels
+## OSC Haptic Subchannels
 
 Standard OSC haptic messages often use a "slot" argument. For clients that can only send one message per path per frame (like Resonite), InputBridge supports encoding the slot directly into the OSC path:
 

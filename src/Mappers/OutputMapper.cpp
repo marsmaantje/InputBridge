@@ -100,6 +100,8 @@ void OutputMapper::DrawContent() {
 void OutputMapper::DrawContentOnly() {
     HandleDeviceConnectionChange();
 
+    InputMapper::GetInstance().DrawUndoControls();
+
     // -- Input Protocol Selection ----------------------------------------------
     InputMapper::GetInstance().DrawInputProtocolSelector();
     ImGui::Separator();

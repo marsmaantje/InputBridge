@@ -486,6 +486,42 @@
             "oscPath": "/sensor/touch/active",
             "wsKey": "touch_active",
             "order": 54
+        },
+        {
+            "id": "btn_flare",
+            "label": "Flare",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/flare",
+            "wsKey": "flare",
+            "order": 55
+        },
+        {
+            "id": "input_power_up",
+            "label": "Power Up",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/powerup",
+            "wsKey": "input_powerup",
+            "order": 56
+        },
+        {
+            "id": "unflip",
+            "label": "Unflip",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/unflip",
+            "wsKey": "unflip",
+            "order": 57
+        },
+        {
+            "id": "connection_established",
+            "label": "Connection Established",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/connection_established",
+            "wsKey": "connection_established",
+            "order": 58
         }
     ],
     "input_fields": [

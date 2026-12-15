@@ -5,6 +5,7 @@
 // -----------------------------------------------------------------------------
 
 #include "InputBindingListener.h"
+#include "Core/SnapshotHistory.h"
 #include "MappingTypes.h"
 #include <SDL3/SDL.h>
 #include <string>
@@ -29,8 +30,10 @@ class InputMapperUI {
     void DrawMappingContent();         // Mapping content only (no Begin/End)
     void DrawOutputProtocolSelector(); // Output protocol combo for the active profile
     void DrawInputProtocolSelector();  // Input protocol combo for the active profile
+    void DrawUndoControls();           // Undo/Redo buttons and shortcuts for the profile
 
   private:
+    SnapshotHistory m_History;
     const DeviceManager& m_DeviceManager;
     MappingProfileStore& m_Store;
     InputBindingListener& m_Listener;
