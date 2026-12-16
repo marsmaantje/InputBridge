@@ -78,6 +78,16 @@ std::string EntryKey(const Entry& e) {
     return PeerGroupLabel(e) + "\x1f" + e.path;
 }
 
+// OSC rows whose arguments are all booleans (type tags T and F). Their history holds
+// only 0 and 1, one entry per change.
+bool IsBoolRow(const Entry& e) {
+    if (e.transport != Transport::Osc || e.types.empty()) return false;
+    for (const char tag : e.types)
+        if (tag != 'T' && tag != 'F') return false;
+    return true;
+}
+constexpr std::size_t kBoolGraphSamples = 12;
+
 std::string ValueText(const Entry& e) {
     std::string v;
     for (std::size_t i = 0; i < e.args.size(); ++i) {
@@ -344,9 +354,20 @@ void DrawView(View view, const std::vector<Entry>& all, uint64_t now) {
             ImGui::TextUnformatted(ValueText(e).c_str());
 
             ImGui::TableSetColumnIndex(4);
-            if (e.history.size() >= 2)
-                ImGui::PlotLines("##h", e.history.data(), static_cast<int>(e.history.size()), 0, nullptr,
-                                 FLT_MAX, FLT_MAX, ImVec2(-FLT_MIN, ImGui::GetTextLineHeight()));
+            if (e.history.size() >= 2) {
+                // Every point of the history is a change, so a boolean that toggles draws a
+                // zigzag with one tooth per sample. Showing only the latest few samples on a
+                // fixed 0..1 scale gives it about the line density of the Re-point graph.
+                std::size_t count = e.history.size();
+                float lo = FLT_MAX, hi = FLT_MAX;
+                if (IsBoolRow(e)) {
+                    count = std::min(count, kBoolGraphSamples);
+                    lo = 0.f; hi = 1.f;
+                }
+                const float* first = e.history.data() + (e.history.size() - count);
+                ImGui::PlotLines("##h", first, static_cast<int>(count), 0, nullptr,
+                                 lo, hi, ImVec2(-FLT_MIN, ImGui::GetTextLineHeight()));
+            }
 
             ImGui::TableSetColumnIndex(5);
             ImGui::Text("%llu", static_cast<unsigned long long>(e.changeCount));

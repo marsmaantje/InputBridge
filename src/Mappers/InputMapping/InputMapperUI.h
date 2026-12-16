@@ -10,6 +10,7 @@
 #include "MappingTypes.h"
 #include <SDL3/SDL.h>
 #include <string>
+#include <vector>
 
 class DeviceManager;
 struct ProtocolDefinition;

@@ -25,6 +25,8 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <cfloat>
+#include <cstdio>
 #include <cstring>
 #include <string_view>
 #include <unordered_set>
@@ -249,6 +251,45 @@ std::string NewInputText(const BindingPreview& r, const DeviceState* to) {
     }
 }
 
+// Live reading of the input on the new device. `valid` is false when it cannot be read
+// (sensor and haptic rows, devices the app has not opened, an input that does not exist).
+struct PreviewValue {
+    bool valid = false;
+    float value = 0.f;   // axis -1..1, button and hat direction 0 or 1, whole hat = SDL_HAT_* bits
+    std::string text;
+};
+
+PreviewValue ReadPreviewValue(const BindingPreview& r, const DeviceState* to, InputFit fit) {
+    PreviewValue out;
+    if (!to || !to->joystick || fit != InputFit::Fits) return out;
+    char buf[32];
+    switch (r.kind) {
+    case BindingPreview::Kind::Axis: {
+        const float v = std::clamp(static_cast<float>(SDL_GetJoystickAxis(to->joystick, r.index)) / 32767.f, -1.f, 1.f);
+        std::snprintf(buf, sizeof(buf), "%.3f", v);
+        out = {true, v, buf};
+        break;
+    }
+    case BindingPreview::Kind::Button: {
+        const bool down = SDL_GetJoystickButton(to->joystick, r.index);
+        out = {true, down ? 1.f : 0.f, down ? "true" : "false"};
+        break;
+    }
+    case BindingPreview::Kind::Hat: {
+        const int hat = SDL_GetJoystickHat(to->joystick, r.index);
+        if (r.hatMask) {
+            const bool on = (hat & r.hatMask) == r.hatMask;
+            out = {true, on ? 1.f : 0.f, on ? "true" : "false"};
+        } else {
+            out = {true, static_cast<float>(hat), std::to_string(hat)};
+        }
+        break;
+    }
+    default: break;
+    }
+    return out;
+}
+
 } // namespace
 
 void InputMapperUI::DrawProfileFiles() {
@@ -401,13 +442,26 @@ void InputMapperUI::DrawDeviceReport(MappingProfile& profile) {
         ImGui::OpenPopup("Re-point device##popup");
         m_OpenRepoint = false;
     }
-    if (ImGui::BeginPopupModal("Re-point device##popup", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    // The dialog follows the size of the window it opens in. Only the preview table
+    // scrolls; everything else is sized to the dialog (wrapped text, full-width combo).
+    {
+        const ImVec2 vp = ImGui::GetMainViewport()->Size;
+        const float fs = ImGui::GetFontSize();
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowSize(ImVec2(std::min(vp.x * 0.8f, fs * 70.f), std::min(vp.y * 0.7f, fs * 32.f)),
+                                 ImGuiCond_Appearing);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(vp.x * 0.95f, fs * 28.f), std::min(vp.y * 0.95f, fs * 16.f)),
+                                            ImVec2(vp.x * 0.95f, vp.y * 0.95f));
+    }
+    if (ImGui::BeginPopupModal("Re-point device##popup", nullptr,
+                               ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         const SavedDevice* from = FindSavedDevice(profile, m_RepointFrom);
-        ImGui::Text("Move every binding of '%s' to:", from ? from->label.c_str() : "this device");
+        ImGui::TextWrapped("Move every binding of '%s' to:", from ? from->label.c_str() : "this device");
         if (devices.empty()) {
             ImGui::TextDisabled("No devices are connected.");
         } else {
             m_RepointChoice = std::min(m_RepointChoice, (int)devices.size() - 1);
+            ImGui::SetNextItemWidth(-FLT_MIN);
             if (ImGui::BeginCombo("##repointto", devices[m_RepointChoice].name.c_str())) {
                 for (int i = 0; i < (int)devices.size(); ++i)
                     if (ImGui::Selectable((devices[i].name + "##" + std::to_string(i)).c_str(), i == m_RepointChoice))
@@ -452,28 +506,49 @@ void InputMapperUI::DrawRepointPreview(const MappingProfile& profile, const Devi
     }
 
     ImGui::Spacing();
-    ImGui::Text("Preview: %d binding%s will move", (int)rows.size(), rows.size() == 1 ? "" : "s");
-    if (!counts.known)
-        ImGui::TextDisabled("This device's inputs cannot be read, so they are not checked.");
-    else if (missing)
-        ImGui::TextColored(MatchColor(MatchLevel::None), "%d of them read an input this device does not have.", missing);
-    else
-        ImGui::TextColored(MatchColor(MatchLevel::Exact), "All %d checkable inputs exist on this device.", fits);
-    ImGui::TextDisabled("Button and axis numbers are kept as saved; only the device changes.");
+    ImGui::TextWrapped("Preview: %d binding%s will move", (int)rows.size(), rows.size() == 1 ? "" : "s");
+    {
+        // TextColored and TextDisabled do not wrap, so the colour is pushed around TextWrapped.
+        const auto wrapped = [](const ImVec4& col, const char* fmt, auto... args) {
+            ImGui::PushStyleColor(ImGuiCol_Text, col);
+            ImGui::TextWrapped(fmt, args...);
+            ImGui::PopStyleColor();
+        };
+        const ImVec4 disabled = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+        if (!counts.known)
+            wrapped(disabled, "This device's inputs cannot be read, so they are not checked.");
+        else if (missing)
+            wrapped(MatchColor(MatchLevel::None), "%d of them read an input this device does not have.", missing);
+        else
+            wrapped(MatchColor(MatchLevel::Exact), "All %d checkable inputs exist on this device.", fits);
+        wrapped(disabled, "Button and axis numbers are kept as saved; only the device changes.");
+    }
 
-    const float rowH = ImGui::GetTextLineHeightWithSpacing();
-    const float height = std::min(static_cast<float>(rows.size() + 1), 12.f) * rowH + ImGui::GetStyle().FramePadding.y * 2;
-    if (ImGui::BeginTable("##repointpreview", 4,
-                          ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp,
-                          ImVec2(ImGui::GetFontSize() * 40.f, height))) {
+    // The table takes the room that is left in the dialog above the Separator and the
+    // buttons. Columns start at the width of their content and the user can drag the
+    // header borders to change them. The Result column takes whatever width is left, so
+    // the table fills the dialog. A scrollbar appears only when the columns are wider than
+    // the dialog (or the rows taller than the table); otherwise nothing scrolls.
+    const float footer = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y * 3.f + 1.f;
+    const float height = std::max(ImGui::GetContentRegionAvail().y - footer, ImGui::GetTextLineHeightWithSpacing() * 4.f);
+    if (ImGui::BeginTable("##repointpreview", 5,
+                          ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable |
+                              ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit,
+                          ImVec2(-FLT_MIN, height))) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("Output");
-        ImGui::TableSetupColumn("Saved input");
-        ImGui::TableSetupColumn("On new device");
-        ImGui::TableSetupColumn("Result");
+        ImGui::TableSetupColumn("Output",        ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableSetupColumn("Saved input",   ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableSetupColumn("On new device", ImGuiTableColumnFlags_WidthFixed);
+        // The value changes every frame, so it gets room for "-1.000" instead of fitting to
+        // whatever the first frame happened to show.
+        ImGui::TableSetupColumn("Value",         ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 5.f);
+        ImGui::TableSetupColumn("Result",        ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableHeadersRow();
-        for (const auto& r : rows) {
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            const auto& r = rows[i];
             const InputFit fit = CheckFit(r, counts);
+            const PreviewValue live = ReadPreviewValue(r, to, fit);
+            ImGui::PushID(static_cast<int>(i));
             ImGui::TableNextRow();
             ImGui::TableNextColumn(); ImGui::TextUnformatted(r.output.c_str());
             ImGui::TableNextColumn(); ImGui::TextUnformatted(SavedInputText(r).c_str());
@@ -481,9 +556,13 @@ void InputMapperUI::DrawRepointPreview(const MappingProfile& profile, const Devi
             if (fit == InputFit::Missing) ImGui::TextDisabled("-");
             else ImGui::TextUnformatted(NewInputText(r, to).c_str());
             ImGui::TableNextColumn();
+            if (live.valid) ImGui::TextUnformatted(live.text.c_str());
+            else            ImGui::TextDisabled("-");
+            ImGui::TableNextColumn();
             if (fit == InputFit::Fits)         ImGui::TextColored(MatchColor(MatchLevel::Exact), "OK");
             else if (fit == InputFit::Missing) ImGui::TextColored(MatchColor(MatchLevel::None), "No such input");
             else                               ImGui::TextDisabled("Not checked");
+            ImGui::PopID();
         }
         ImGui::EndTable();
     }
