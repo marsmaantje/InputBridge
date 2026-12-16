@@ -21,7 +21,6 @@ bool TrayIcon::Create(const unsigned char* rgba, int size, const char* tooltip) 
                                        SDL_TRAYENTRY_BUTTON);
     m_status = SDL_InsertTrayEntryAt(menu, -1, m_statusText.empty() ? "InputBridge" : m_statusText.c_str(),
                                      SDL_TRAYENTRY_BUTTON | SDL_TRAYENTRY_DISABLED);
-    SDL_InsertTrayEntryAt(menu, -1, nullptr, SDL_TRAYENTRY_BUTTON); // separator
     SDL_TrayEntry* quit = SDL_InsertTrayEntryAt(menu, -1, "Quit", SDL_TRAYENTRY_BUTTON);
     if (!m_showHide || !quit) {
         m_error = SDL_GetError();

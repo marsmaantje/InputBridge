@@ -1,5 +1,6 @@
 #include "App/Log.h"
 #include "OutputMapper.h"
+#include "InputMapping/DeviceMatcher.h"
 #include "imgui.h"
 #include "InputMapper.h"
 #include "Haptics/HapticDevice.h"
@@ -420,20 +421,23 @@ void OutputMapper::HandleDeviceConnectionChange() {
     if (!m_active_targets) return;
 
     const auto& devices = m_DeviceManager.GetDevices();
-    std::map<std::string, SDL_JoystickID> guidMap;
+    // The same match ladder as MappingProfileStore (stage 9); the profile says
+    // whether it is portable and which of several identical devices to use.
+    std::vector<InputMapping::DeviceCandidate> candidates;
+    int order = 0;
     for (const auto& dev : devices) {
-        if (dev.joystick) {
-            guidMap[DeviceManager::GetDeviceGUIDString(dev)] = dev.instance_id;
-        }
+        if (dev.joystick)
+            candidates.push_back({dev.instance_id, DeviceManager::GetDeviceGUIDString(dev), order++, dev.name});
     }
 
     for (auto& target : *m_active_targets) {
         if (target.device_guid.empty()) continue;
 
-        auto it = guidMap.find(target.device_guid);
-        if (it != guidMap.end()) {
-            if (target.instance_id != it->second) {
-                target.instance_id = it->second;
+        const auto policy = m_matchPolicy ? m_matchPolicy(target.device_guid) : std::pair<bool, int>{false, 0};
+        const auto match = InputMapping::MatchDevice(target.device_guid, policy.second, policy.first, candidates);
+        if (match.id != 0) {
+            if (target.instance_id != match.id) {
+                target.instance_id = match.id;
                 if (!IsWiimoteRumbleBridge(target.instance_id, m_DeviceManager)) {
                     UpdateHapticDevice(target);
                 }

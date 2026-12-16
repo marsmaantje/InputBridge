@@ -30,10 +30,23 @@ class InputMapperUI {
     void DrawMappingContent();         // Mapping content only (no Begin/End)
     void DrawOutputProtocolSelector(); // Output protocol combo for the active profile
     void DrawInputProtocolSelector();  // Input protocol combo for the active profile
+    void DrawDeviceReport(MappingProfile& profile);   // devices the profile uses, how each matched
+    void DrawProfileFiles();           // Export and Import
     void DrawUndoControls();           // Undo/Redo buttons and shortcuts for the profile
 
   private:
     SnapshotHistory m_History;
+
+    // Device report, Re-point and profile files (stage 9)
+    std::string m_RepointFrom;          // the saved device being re-pointed
+    int         m_RepointChoice = 0;    // index into the connected devices
+    bool        m_OpenRepoint = false;
+    bool        m_ExportPortable = true;
+    std::string m_ImportPath;           // waiting for the user to resolve a name clash
+    std::string m_ImportName;
+    bool        m_OpenImportClash = false;
+    std::string m_FileMessage;          // last export or import result
+    bool        m_FileMessageIsError = false;
     const DeviceManager& m_DeviceManager;
     MappingProfileStore& m_Store;
     InputBindingListener& m_Listener;

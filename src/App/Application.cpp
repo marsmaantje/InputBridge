@@ -122,6 +122,10 @@ void Application::SetSDLHints()
 
 bool Application::CreateAppWindow()
 {
+    // The Linux tray sends these strings over D-Bus; give it a name, version and
+    // id of our own so none of them is missing or comes from the executable path.
+    SDL_SetAppMetadata("InputBridge", INPUTBRIDGE_VERSION, "org.inputbridge.InputBridge");
+
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC)) {
         std::printf("Error: SDL_Init(): %s\n", SDL_GetError());
         return false;
@@ -412,7 +416,25 @@ void Application::ApplyTrayOptions()
 {
     const bool wanted = m_closeToTray || m_startMinimized;
     if (wanted && !m_tray.Exists()) {
-        if (m_tray.Create(kTrayIconPixels, kTrayIconSize, "InputBridge")) {
+        // Crash guard: the marker is written before SDL builds the tray and cleared
+        // after. If it is still set at the next start, the program died inside the
+        // tray code, so do not try again by itself (that would crash at every start).
+        if (m_prefs.GetBool("TrayCreateInProgress", false)) {
+            m_prefs.SetBool("TrayCreateInProgress", false);
+            m_closeToTray = m_startMinimized = false;
+            m_prefs.SetBool("CloseToTray", false);
+            m_prefs.SetBool("StartMinimized", false);
+            m_prefs.Save();
+            m_trayError = "The last attempt to create the system tray icon ended the program, so both options were "
+                          "turned off. You can try again with the toggles.";
+            return;
+        }
+        m_prefs.SetBool("TrayCreateInProgress", true);
+        m_prefs.Save();
+        const bool created = m_tray.Create(kTrayIconPixels, kTrayIconSize, "InputBridge");
+        m_prefs.SetBool("TrayCreateInProgress", false);
+        m_prefs.Save();
+        if (created) {
             m_trayError.clear();
             m_tray.SetWindowHidden(m_windowHidden);
         } else {

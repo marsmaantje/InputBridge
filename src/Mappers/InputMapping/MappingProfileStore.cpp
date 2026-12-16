@@ -1,5 +1,6 @@
 #include "MappingProfileStore.h"
 #include "ConstantOutputs.h"
+#include "ProfileDevices.h"
 #include "InputSourceJson.h"
 
 #include "App/Log.h"
@@ -25,7 +26,7 @@ static constexpr const char* kTag = "InputMapper";
 // Profile file version. Version 2 added "constant_mappings"; a file without
 // the key is a version 1 profile and loads unchanged. The version is written
 // on the first save, after the original file has been copied aside.
-static constexpr int kProfileVersion = 2;
+static constexpr int kProfileVersion = 3; // 3: device_match and portable
 
 using json = nlohmann::json;
 
@@ -198,6 +199,7 @@ MappingProfile ParseProfile(const json& data) {
     ParseAnalogToDigitalMappings(data, p);
     ParseChannelMixes(data, p);
     ParseConstantMappings(data, p);
+    ParseDevices(data, p);
     ParseServerSettings(data, p);
     return p;
 }
@@ -321,12 +323,13 @@ json SerializeProfile(const MappingProfile& profile) {
     SerializeAnalogToDigitalMappings(profile, data);
     SerializeChannelMixes(profile, data);
     SerializeConstantMappings(profile, data);
+    SerializeDevices(profile, data);
     SerializeServerSettings(profile, data);
     return data;
 }
 
-// Copies a version 1 profile (one without "profile_version") aside once,
-// before the first version 2 save overwrites it. Lives in mappings/backups/
+// Copies an older profile (a lower "profile_version", or none) aside once,
+// before the first save of this version overwrites it. Lives in mappings/backups/
 // so LoadProfiles() (top-level *.json only) never reads it back.
 void BackupPreVersionProfile(const std::filesystem::path& path) {
     std::error_code ec;
@@ -339,7 +342,8 @@ void BackupPreVersionProfile(const std::filesystem::path& path) {
     } catch (const std::exception&) {
         return; // unreadable file: save it as-is rather than refuse to write
     }
-    if (existing.contains("profile_version")) return;
+    // Older files are copied aside once, before this version first rewrites them.
+    if (existing.value("profile_version", 1) >= kProfileVersion) return;
 
     auto backupDir = path.parent_path() / "backups";
     std::filesystem::create_directories(backupDir, ec);
@@ -347,11 +351,11 @@ void BackupPreVersionProfile(const std::filesystem::path& path) {
         LOG_WARN(kTag, "Could not create profile backup folder %s: %s", backupDir.string().c_str(), ec.message().c_str());
         return;
     }
-    auto backup = backupDir / (path.stem().string() + ".pre-v2.json");
+    auto backup = backupDir / (path.stem().string() + ".pre-v" + std::to_string(kProfileVersion) + ".json");
     if (std::filesystem::exists(backup, ec)) return;
     std::filesystem::copy_file(path, backup, ec);
     if (ec) LOG_WARN(kTag, "Failed to back up profile %s: %s", path.string().c_str(), ec.message().c_str());
-    else LOG_INFO(kTag, "Backed up version 1 profile to %s", backup.string().c_str());
+    else LOG_INFO(kTag, "Backed up an older profile to %s", backup.string().c_str());
 }
 
 // Seeds bundled preset profiles from the read-only install directory into
@@ -450,6 +454,7 @@ std::string MappingProfileStore::EditState(const MappingProfile& profile) const 
     SerializeAnalogToDigitalMappings(profile, data);
     SerializeChannelMixes(profile, data, /*keepEmpty=*/true);
     SerializeConstantMappings(profile, data);
+    SerializeDevices(profile, data); // portable flag and device slots are edits too
     return data.dump();
 }
 
@@ -467,6 +472,8 @@ void MappingProfileStore::RestoreEditState(const std::string& state) {
         profile->analogToDigitalMappings  = std::move(restored.analogToDigitalMappings);
         profile->channelMixes             = std::move(restored.channelMixes);
         profile->constantMappings         = std::move(restored.constantMappings);
+        profile->portable                 = restored.portable;
+        profile->devices                  = std::move(restored.devices);
         HandleDeviceConnectionChange();
         OutputMapper::GetInstance().SetActiveHapticTargets(&profile->hapticTargets);
         SaveProfile(*profile);
@@ -572,6 +579,16 @@ void MappingProfileStore::ActivateProfile(int index) {
 
     m_SelectedProfileIndex = index;
 
+    // Haptic targets use the same match ladder as the bindings (stage 9); the
+    // profile says whether it is portable and which of several identical
+    // devices a GUID uses.
+    OutputMapper::GetInstance().SetMatchPolicy([this](const std::string& guid) -> std::pair<bool, int> {
+        const MappingProfile* active = CurrentProfile();
+        if (!active) return {false, 0};
+        const SavedDevice* saved = FindSavedDevice(*active, guid);
+        return {active->portable, saved ? saved->slot : 0};
+    });
+
     // --- Atomic profile swap ------------------------------------------------
     // All subsystems are updated together so no frame can observe a mixed state
     // (e.g. haptic targets from profile A with axis mappings from profile B).
@@ -592,37 +609,54 @@ void MappingProfileStore::ActivateProfile(int index) {
     UpdateActiveProtocols();
 }
 
-void MappingProfileStore::HandleDeviceConnectionChange() {
-    std::map<std::string, SDL_JoystickID, std::less<>> guidMap;
+std::vector<DeviceCandidate> MappingProfileStore::CollectDeviceCandidates() const {
+    std::vector<DeviceCandidate> out;
+    int order = 0;
     for (const auto& d : m_DeviceManager.GetDevices())
-        guidMap[DeviceManager::GetDeviceGUIDString(d)] = d.instance_id;
+        out.push_back({d.instance_id, DeviceManager::GetDeviceGUIDString(d), order++, d.name});
 
     // Wiimotes are never present in DeviceManager::GetDevices() (see the
     // comment on DeviceManager::ScanWiimotes()/m_Wiimotes) - they're only
     // reachable as SDL joysticks through WiimoteVirtualBridge's virtual
     // joysticks. Fold those in too, or every saved Wiimote binding/haptic
-    // target/mapping GUID would fail to remap to a live instance_id here
-    // and silently appear unbound after every profile activation, device
+    // target/mapping GUID would fail to remap to a live instance_id and
+    // silently appear unbound after every profile activation, device
     // (re)connect, or app relaunch.
     for (SDL_JoystickID id : InputBridge::Wiimote::WiimoteVirtualBridge::GetInstance().GetAllJoystickIds()) {
         DeviceState fake;
         fake.instance_id = id;
-        guidMap[DeviceManager::GetDeviceGUIDString(fake)] = id;
+        out.push_back({id, DeviceManager::GetDeviceGUIDString(fake), order++, "Wii Remote"});
     }
 
     // Same for 3Dconnexion bridge joysticks (never in GetDevices()).
     for (SDL_JoystickID id : InputBridge::SpaceMouse::SpaceMouseVirtualBridge::GetInstance().GetAllJoystickIds()) {
         DeviceState fake;
         fake.instance_id = id;
-        guidMap[DeviceManager::GetDeviceGUIDString(fake)] = id;
+        out.push_back({id, DeviceManager::GetDeviceGUIDString(fake), order++, "3Dconnexion device"});
     }
+    return out;
+}
 
-    auto remap = [&](const std::string& guid) -> SDL_JoystickID {
-        auto it = guidMap.find(guid);
-        return it != guidMap.end() ? it->second : 0;
-    };
+DeviceMatch MappingProfileStore::ResolveDevice(const MappingProfile& profile, const std::string& guid) const {
+    const SavedDevice* saved = FindSavedDevice(profile, guid);
+    return MatchDevice(guid, saved ? saved->slot : 0, profile.portable, CollectDeviceCandidates());
+}
+
+void MappingProfileStore::HandleDeviceConnectionChange() {
+    const auto candidates = CollectDeviceCandidates();
 
     for (auto& p : m_Profiles) {
+        // One match per distinct GUID, so every binding of a device agrees.
+        std::map<std::string, SDL_JoystickID> resolved;
+        auto remap = [&](const std::string& guid) -> SDL_JoystickID {
+            auto it = resolved.find(guid);
+            if (it == resolved.end()) {
+                const SavedDevice* saved = FindSavedDevice(p, guid);
+                it = resolved.emplace(guid, MatchDevice(guid, saved ? saved->slot : 0, p.portable, candidates).id).first;
+            }
+            return it->second;
+        };
+
         for (auto& [k, src] : p.outputToInput) src.instance_id = remap(src.deviceGuid);
         for (auto& t : p.hapticTargets)
             if (!t.device_guid.empty()) t.instance_id = remap(t.device_guid);
@@ -635,6 +669,117 @@ void MappingProfileStore::HandleDeviceConnectionChange() {
         for (auto& mix : p.channelMixes)
             for (auto& ms : mix.sources)
                 if (!ms.source.deviceGuid.empty()) ms.source.instance_id = remap(ms.source.deviceGuid);
+    }
+}
+
+std::vector<MappingProfileStore::DeviceReportRow> MappingProfileStore::DeviceReport(const MappingProfile& profile) const {
+    const auto candidates = CollectDeviceCandidates();
+    std::map<std::string, int> uses;
+    ForEachDeviceGuid(profile, [&](const std::string& g) { ++uses[g]; });
+
+    std::vector<DeviceReportRow> rows;
+    for (const auto& [guid, count] : uses) {
+        DeviceReportRow row;
+        row.guid = guid;
+        const SavedDevice* saved = FindSavedDevice(profile, guid);
+        row.slot = saved ? saved->slot : 0;
+        row.label = saved && !saved->label.empty() ? saved->label : DeviceLabel(ParseDeviceGuid(guid));
+        row.match = MatchDevice(guid, row.slot, profile.portable, candidates);
+        row.bindings = count;
+        rows.push_back(std::move(row));
+    }
+    return rows;
+}
+
+int MappingProfileStore::RepointDevice(MappingProfile& profile, const std::string& from, const std::string& to) {
+    const int changed = InputMapping::RepointDevice(profile, from, to);
+    if (changed) {
+        HandleDeviceConnectionChange();
+        SaveProfile(profile);
+    }
+    return changed;
+}
+
+void MappingProfileStore::SetDeviceSlot(MappingProfile& profile, const std::string& guid, int slot) {
+    RefreshDeviceTable(profile);
+    if (SavedDevice* d = FindSavedDevice(profile, guid)) d->slot = std::max(slot, 0);
+    HandleDeviceConnectionChange();
+    SaveProfile(profile);
+}
+
+void MappingProfileStore::SetPortable(MappingProfile& profile, bool portable) {
+    profile.portable = portable;
+    HandleDeviceConnectionChange();
+    SaveProfile(profile);
+}
+
+bool MappingProfileStore::ProfileExists(const std::string& name) const {
+    return std::any_of(m_Profiles.begin(), m_Profiles.end(), [&](const MappingProfile& p) { return p.name == name; });
+}
+
+bool MappingProfileStore::ExportProfile(const MappingProfile& profile, const std::filesystem::path& path,
+                                        bool makePortable, std::string* error) const {
+    try {
+        MappingProfile copy = profile;
+        if (makePortable) MakePortable(copy);
+        std::ofstream out(path);
+        if (!out) throw std::runtime_error("cannot write " + path.string());
+        out << SerializeProfile(copy).dump(4);
+        return true;
+    } catch (const std::exception& ex) {
+        if (error) *error = ex.what();
+        LOG_ERROR(kTag, "Failed to export profile: %s", ex.what());
+        return false;
+    }
+}
+
+std::string MappingProfileStore::ReadProfileName(const std::filesystem::path& path, std::string* error) {
+    try {
+        std::ifstream in(path);
+        if (!in) throw std::runtime_error("cannot read " + path.string());
+        return ParseProfile(json::parse(in)).name;
+    } catch (const std::exception& ex) {
+        if (error) *error = ex.what();
+        return "";
+    }
+}
+
+int MappingProfileStore::ImportProfile(const std::filesystem::path& path, ImportConflict onClash, std::string* error) {
+    try {
+        std::ifstream in(path);
+        if (!in) throw std::runtime_error("cannot read " + path.string());
+        MappingProfile p = ParseProfile(json::parse(in));
+
+        // File names come from profile names, so keep them safe on every system.
+        for (char& c : p.name)
+            if (std::string("<>:\"/\\|?*").find(c) != std::string::npos) c = '_';
+
+        if (ProfileExists(p.name)) {
+            if (onClash == ImportConflict::KeepBoth) {
+                const std::string base = p.name;
+                for (int n = 2; ProfileExists(p.name); ++n) p.name = base + " (" + std::to_string(n) + ")";
+            } else {
+                for (int i = 0; i < (int)m_Profiles.size(); ++i)
+                    if (m_Profiles[i].name == p.name) {
+                        if (m_SelectedProfileIndex == i) ActivateProfile(-1);
+                        m_Profiles.erase(m_Profiles.begin() + i);
+                        break;
+                    }
+            }
+        }
+
+        ++m_Revision;
+        // Null the pointer BEFORE push_back (see CreateProfile).
+        OutputMapper::GetInstance().SetActiveHapticTargets(nullptr);
+        m_Profiles.push_back(std::move(p));
+        const int index = (int)m_Profiles.size() - 1;
+        SaveProfile(m_Profiles[index]);
+        ActivateProfile(index);
+        return index;
+    } catch (const std::exception& ex) {
+        if (error) *error = ex.what();
+        LOG_ERROR(kTag, "Failed to import profile: %s", ex.what());
+        return -1;
     }
 }
 

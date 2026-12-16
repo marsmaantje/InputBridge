@@ -95,6 +95,20 @@ Supported types: `gamepad` (rumble, dualsense_trigger), `steering_wheel` / `flig
 
 ---
 
+## Sharing a Mapping
+
+A mapping profile is one `.json` file. On the **Input** page, **Export...** writes the whole profile (every mapping, channel mix, constant, haptic target and server setting) and **Import...** adds one from a file. **Make portable** (on by default when exporting) marks the copy portable and leaves out what belongs to one PC: the Wii Remote hash in a device ID and the OSC host.
+
+A binding stores the ID of the device it was made with. A portable profile can also use another device of the same model (a PS4 pad over USB or Bluetooth, on any PC), or, as a last step, of the same family (PS4, PS5, Xbox, Switch). Profiles made before this feature are not portable and only find the exact device.
+
+After importing, open **Devices in this profile** under the profile controls. Each device is shown as *matched exactly*, *matched by model*, *matched by family* or *not found*, with the connected device it uses.
+
+* **Not found:** connect the device, or use **Re-point...** to move every binding of that device to another connected one.
+* **Matched by model or family:** the buttons and axes are used exactly as saved, and the same model can number them differently on another system. Check a few before relying on it.
+* **Two identical pads:** the first one connected is used; **Use device** picks another.
+
+When you share a mapping, tell the team which model it was made for and whether it was USB or Bluetooth.
+
 ## Protocol System
 
 Protocols are JSON files in `protocols/definitions/` (on Linux, in the XDG config directory). Each one specifies a transport (`osc` / `websocket`), a direction (`output` / `input`), and a list of fields with their OSC paths or WebSocket keys.

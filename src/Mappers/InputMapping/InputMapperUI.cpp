@@ -2,6 +2,9 @@
 
 #include "ConstantOutputs.h"
 #include "ProfileChangeLabel.h"
+#include "ProfileDevices.h"
+#include <SDL3/SDL_dialog.h>
+#include <mutex>
 #include "InputSignalProcessing.h"
 #include "MappingProfileStore.h"
 #include "OutputRange.h"
@@ -188,6 +191,205 @@ void InputMapperUI::DrawProtocolViewSelector(const char* comboId, bool oscActive
     if (ImGui::IsItemHovered()) ImGui::SetItemTooltip("%s", tooltip);
 }
 
+namespace {
+
+// File dialogs answer from SDL's side, maybe on another thread: park the result
+// here and pick it up in the next frame.
+std::mutex g_dialogMutex;
+std::string g_exportPath, g_importPath;
+
+void SDLCALL OnExportChosen(void*, const char* const* files, int) {
+    std::lock_guard<std::mutex> lock(g_dialogMutex);
+    if (files && files[0]) g_exportPath = files[0];
+}
+void SDLCALL OnImportChosen(void*, const char* const* files, int) {
+    std::lock_guard<std::mutex> lock(g_dialogMutex);
+    if (files && files[0]) g_importPath = files[0];
+}
+
+const SDL_DialogFileFilter kJsonFilter[] = {{"Mapping profile (*.json)", "json"}};
+
+ImVec4 MatchColor(MatchLevel level) {
+    switch (level) {
+    case MatchLevel::Exact:  return ImVec4(0.45f, 0.85f, 0.45f, 1.f);
+    case MatchLevel::None:   return ImVec4(1.f, 0.45f, 0.35f, 1.f);
+    default:                 return ImVec4(1.f, 0.8f, 0.3f, 1.f);
+    }
+}
+
+} // namespace
+
+void InputMapperUI::DrawProfileFiles() {
+    MappingProfile* profile = m_Store.CurrentProfile();
+
+    // Results of the file dialogs from earlier frames.
+    std::string exportPath, importPath;
+    {
+        std::lock_guard<std::mutex> lock(g_dialogMutex);
+        exportPath.swap(g_exportPath);
+        importPath.swap(g_importPath);
+    }
+    if (!exportPath.empty() && profile) {
+        std::filesystem::path path = exportPath;
+        if (path.extension() != ".json") path += ".json";
+        std::string error;
+        m_FileMessageIsError = !m_Store.ExportProfile(*profile, path, m_ExportPortable, &error);
+        m_FileMessage = m_FileMessageIsError ? "Export failed: " + error : "Exported to " + path.string();
+    }
+    if (!importPath.empty()) {
+        std::string error;
+        const std::string name = MappingProfileStore::ReadProfileName(importPath, &error);
+        if (name.empty()) {
+            m_FileMessageIsError = true;
+            m_FileMessage = "Import failed: " + (error.empty() ? std::string("no profile name in the file") : error);
+        } else if (m_Store.ProfileExists(name)) {
+            m_ImportPath = importPath;
+            m_ImportName = name;
+            m_OpenImportClash = true;
+        } else if (m_Store.ImportProfile(importPath, MappingProfileStore::ImportConflict::KeepBoth, &error) >= 0) {
+            m_FileMessageIsError = false;
+            m_FileMessage = "Imported '" + name + "'. Check the device list below.";
+        } else {
+            m_FileMessageIsError = true;
+            m_FileMessage = "Import failed: " + error;
+        }
+    }
+
+    if (ImGui::Button("Import...")) {
+        const std::string dir = MappingProfileStore::GetMappingsDirectory().string();
+        SDL_ShowOpenFileDialog(OnImportChosen, nullptr, nullptr, kJsonFilter, 1, dir.c_str(), false);
+    }
+    ImGui::SetItemTooltip("Add a mapping profile from a file. The file is copied into your mappings folder.");
+    if (profile) {
+        ImGui::SameLine();
+        if (ImGui::Button("Export...")) {
+            const std::string suggested = (MappingProfileStore::GetMappingsDirectory() / (profile->name + ".json")).string();
+            SDL_ShowSaveFileDialog(OnExportChosen, nullptr, nullptr, kJsonFilter, 1, suggested.c_str());
+        }
+        ImGui::SetItemTooltip("Write this whole profile (every mapping, mix, constant, haptic target and server\nsetting) to one file you can share.");
+        ImGui::SameLine();
+        ImGui::Checkbox("Make portable", &m_ExportPortable);
+        ImGui::SetItemTooltip("Mark the copy so it also binds to another device of the same model, and leave out\nwhat is specific to this PC (the Wii Remote hash and the OSC host).");
+    }
+    if (!m_FileMessage.empty())
+        ImGui::TextColored(m_FileMessageIsError ? ImVec4(1.f, 0.45f, 0.35f, 1.f) : ImVec4(0.45f, 0.85f, 0.45f, 1.f),
+                           "%s", m_FileMessage.c_str());
+
+    if (m_OpenImportClash) {
+        ImGui::OpenPopup("Import Profile##clash");
+        m_OpenImportClash = false;
+    }
+    if (ImGui::BeginPopupModal("Import Profile##clash", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("A profile named '%s' already exists.", m_ImportName.c_str());
+        ImGui::Separator();
+        std::string error;
+        const auto finish = [&](MappingProfileStore::ImportConflict how) {
+            if (m_Store.ImportProfile(m_ImportPath, how, &error) >= 0) {
+                m_FileMessageIsError = false;
+                m_FileMessage = "Imported '" + m_ImportName + "'. Check the device list below.";
+            } else {
+                m_FileMessageIsError = true;
+                m_FileMessage = "Import failed: " + error;
+            }
+            ImGui::CloseCurrentPopup();
+        };
+        if (ImGui::Button("Replace it", ImVec2(120, 0))) finish(MappingProfileStore::ImportConflict::Replace);
+        ImGui::SameLine();
+        if (ImGui::Button("Keep both", ImVec2(120, 0))) finish(MappingProfileStore::ImportConflict::KeepBoth);
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(120, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
+void InputMapperUI::DrawDeviceReport(MappingProfile& profile) {
+    const auto rows = m_Store.DeviceReport(profile);
+    if (rows.empty()) return;
+
+    int missing = 0, loose = 0;
+    for (const auto& r : rows) {
+        if (r.match.level == MatchLevel::None) ++missing;
+        else if (r.match.level != MatchLevel::Exact) ++loose;
+    }
+    char title[96];
+    std::snprintf(title, sizeof title, "Devices in this profile (%d)%s###profile_devices", (int)rows.size(),
+                  missing ? (", some not found") : "");
+    if (missing) ImGui::PushStyleColor(ImGuiCol_Text, MatchColor(MatchLevel::None));
+    ImGui::SetNextItemOpen(missing > 0 || loose > 0, ImGuiCond_Appearing);
+    const bool open = ImGui::CollapsingHeader(title);
+    if (missing) ImGui::PopStyleColor();
+    if (!open) return;
+
+    bool portable = profile.portable;
+    if (ImGui::Checkbox("Portable", &portable)) m_Store.SetPortable(profile, portable);
+    ImGui::SetItemTooltip("Off: a binding only finds the exact device it was made with.\n"
+                          "On: it may also use another device of the same model (USB or Bluetooth, any PC),\n"
+                          "or of the same family (PS4, PS5, Xbox, Switch).");
+
+    const auto devices = m_Store.CollectDeviceCandidates();
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const auto& r = rows[i];
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::Text("%s", r.label.c_str());
+        ImGui::SameLine();
+        ImGui::TextColored(MatchColor(r.match.level), "%s", MatchLevelLabel(r.match.level));
+        if (r.match.level != MatchLevel::None) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("(%s)", r.match.name.c_str());
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("- %d binding%s", r.bindings, r.bindings == 1 ? "" : "s");
+
+        if (r.match.count > 1) {
+            // Several connected devices match: pick which one this entry uses.
+            int slot = std::min(r.slot, r.match.count - 1);
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.f);
+            if (ImGui::SliderInt("Use device", &slot, 0, r.match.count - 1, "%d")) m_Store.SetDeviceSlot(profile, r.guid, slot);
+            ImGui::SetItemTooltip("%d connected devices match. 0 is the first one connected.", r.match.count);
+        }
+        if (r.match.level == MatchLevel::Model || r.match.level == MatchLevel::Family)
+            ImGui::TextWrapped("Button and axis numbers are used as saved. Check that they are the same on this device.");
+
+        if (ImGui::SmallButton("Re-point...")) {
+            m_RepointFrom = r.guid;
+            m_RepointChoice = 0;
+            m_OpenRepoint = true;
+        }
+        ImGui::SetItemTooltip("Move every binding of this device to another connected device.");
+        ImGui::PopID();
+    }
+
+    if (m_OpenRepoint) {
+        ImGui::OpenPopup("Re-point device##popup");
+        m_OpenRepoint = false;
+    }
+    if (ImGui::BeginPopupModal("Re-point device##popup", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        const SavedDevice* from = FindSavedDevice(profile, m_RepointFrom);
+        ImGui::Text("Move every binding of '%s' to:", from ? from->label.c_str() : "this device");
+        if (devices.empty()) {
+            ImGui::TextDisabled("No devices are connected.");
+        } else {
+            m_RepointChoice = std::min(m_RepointChoice, (int)devices.size() - 1);
+            if (ImGui::BeginCombo("##repointto", devices[m_RepointChoice].name.c_str())) {
+                for (int i = 0; i < (int)devices.size(); ++i)
+                    if (ImGui::Selectable((devices[i].name + "##" + std::to_string(i)).c_str(), i == m_RepointChoice))
+                        m_RepointChoice = i;
+                ImGui::EndCombo();
+            }
+        }
+        ImGui::Separator();
+        ImGui::BeginDisabled(devices.empty());
+        if (ImGui::Button("Re-point", ImVec2(120, 0))) {
+            m_Store.RepointDevice(profile, m_RepointFrom, devices[m_RepointChoice].guid);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(120, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
 void InputMapperUI::DrawUndoControls() {
     MappingProfile* profile = m_Store.CurrentProfile();
     const std::string document =
@@ -265,7 +467,10 @@ void InputMapperUI::DrawProfileSelector() {
         m_NewProfileName[0] = '\0';
     }
 
-    if (selectedIndex == -1) return;
+    if (selectedIndex == -1) {
+        DrawProfileFiles();
+        return;
+    }
 
     ImGui::SameLine();
     if (ImGui::Button("Rename")) {
@@ -297,6 +502,9 @@ void InputMapperUI::DrawProfileSelector() {
         if (ImGui::Button("No", ImVec2(120, 0))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
+
+    DrawProfileFiles();
+    if (auto* active = m_Store.CurrentProfile()) DrawDeviceReport(*active);
 }
 
 void InputMapperUI::DrawOutputProtocolSelector() {

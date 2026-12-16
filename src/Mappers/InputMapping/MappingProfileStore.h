@@ -6,6 +6,7 @@
 // the OSC/WebSocket servers and ProtocolManager.
 // -----------------------------------------------------------------------------
 
+#include "DeviceMatcher.h"
 #include "MappingTypes.h"
 #include <filesystem>
 #include <string>
@@ -58,6 +59,37 @@ class MappingProfileStore {
     // Remaps every profile's stored device GUIDs to the current session's
     // SDL_JoystickIDs (which change across reconnects/relaunches).
     void HandleDeviceConnectionChange();
+
+    // -- Device matching (stage 9) --------------------------------------
+    // The connected devices, in the order they were found.
+    std::vector<DeviceCandidate> CollectDeviceCandidates() const;
+    // Which connected device a saved GUID resolves to for `profile`.
+    DeviceMatch ResolveDevice(const MappingProfile& profile, const std::string& guid) const;
+
+    struct DeviceReportRow {
+        std::string guid;
+        std::string label;       // "PS4 controller"
+        DeviceMatch match;
+        int         slot = 0;
+        int         bindings = 0; // how many places use this device
+    };
+    std::vector<DeviceReportRow> DeviceReport(const MappingProfile& profile) const;
+
+    // Every place using `from` now uses `to`. Saves and remaps. Returns the count.
+    int  RepointDevice(MappingProfile& profile, const std::string& from, const std::string& to);
+    void SetDeviceSlot(MappingProfile& profile, const std::string& guid, int slot);
+    void SetPortable(MappingProfile& profile, bool portable);
+
+    // Whole-profile files. Export writes every section; `makePortable` marks the
+    // copy portable and drops machine specific data. Import reads a file.
+    bool ExportProfile(const MappingProfile& profile, const std::filesystem::path& path, bool makePortable,
+                       std::string* error = nullptr) const;
+    // The profile name inside an import file, or an empty string if unreadable.
+    static std::string ReadProfileName(const std::filesystem::path& path, std::string* error = nullptr);
+    enum class ImportConflict { Replace, KeepBoth };
+    // Adds the profile to the mappings folder and activates it. Returns its index, or -1.
+    int ImportProfile(const std::filesystem::path& path, ImportConflict onClash, std::string* error = nullptr);
+    bool ProfileExists(const std::string& name) const;
 
     // Pushes the active profile's protocol IDs and server settings out to
     // the OSC/WebSocket servers and ProtocolManager.

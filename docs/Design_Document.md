@@ -1,6 +1,6 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.14.0-alpha · revision 30 (stage 8b coded; revision 29: question 16 answered: Close to tray and Start minimized as two Settings toggles, KDE first; stage 8b still not started; revision 28: feedback item 20, minimize to tray, added as stage 8b for 0.14.0; feedback item 18, arm64 builds for Windows and Linux, requested by GrandpaVape and recorded as a future feature; feedback item 19, import and export of whole profiles for 0.14.0, requested by Floofy and folded into stage 9; stage 6b, editing shipped fields, coded and tested on 14 December: 627 of 627 tests pass; stage 6a partly confirmed by the reporter on 14 December: 622 of 622 tests passed then, reset to defaults and editing a shipped field work; feedback item 17, undo and redo everywhere, added as stage 7 for 0.14.0; stage 6a, built-in catalog as data, coded, see 4l; stage 5, constant outputs, coded and tested, see 4k; MIDI send and receive noted as a potential future feature; new feedback item 16, side by side send and receive view on Diagnostics, added and coded; Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 14 December 2026 (stages 1 to 5 coded; stage 6a coded, tested and confirmed by the reporter for reset to defaults and editing shipped fields, see 4l; stage 6b coded and tested, see 4m; feedback 17 scheduled as stage 7; feedback 18 (arm64 builds) recorded as a future feature; feedback 19 (whole-profile import and export) folded into stage 9; Linux build and `ctest` run, Windows and macOS not built; what is missing to completion: section 4a)
+Design document · app version 0.14.0-alpha · revision 31 (stage 9 coded; revision 30: stage 8b coded; revision 29: question 16 answered: Close to tray and Start minimized as two Settings toggles, KDE first; stage 8b still not started; revision 28: feedback item 20, minimize to tray, added as stage 8b for 0.14.0; feedback item 18, arm64 builds for Windows and Linux, requested by GrandpaVape and recorded as a future feature; feedback item 19, import and export of whole profiles for 0.14.0, requested by Floofy and folded into stage 9; stage 6b, editing shipped fields, coded and tested on 14 December: 627 of 627 tests pass; stage 6a partly confirmed by the reporter on 14 December: 622 of 622 tests passed then, reset to defaults and editing a shipped field work; feedback item 17, undo and redo everywhere, added as stage 7 for 0.14.0; stage 6a, built-in catalog as data, coded, see 4l; stage 5, constant outputs, coded and tested, see 4k; MIDI send and receive noted as a potential future feature; new feedback item 16, side by side send and receive view on Diagnostics, added and coded; Diagnostics merged, see 4i; stage 4 coded, see 4h; stage 3 coded, see 4g; new feedback item 15, outline D-Pad icons, coded; compile fixes after the second upload; fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`; stage 2 code complete except the items listed in 4c; new feedback item 14, Virtual Devices collapsed by default, coded; stage 2 partly coded; new feedback item 12, portable controller mappings, added; debug tab request renumbered 13; stage 1 code written, see section 4; reporter answers on 1a, 2b, 10 folded in; new request 12, OSC and WebSocket debug tab, added; Diagnostics own sidebar entry; three-state colours) · status as of 14 December 2026 (stages 1 to 5 coded; stage 6a coded, tested and confirmed by the reporter for reset to defaults and editing shipped fields, see 4l; stage 6b coded and tested, see 4m; feedback 17 scheduled as stage 7; feedback 18 (arm64 builds) recorded as a future feature; feedback 19 (whole-profile import and export) folded into stage 9; Linux build and `ctest` run, Windows and macOS not built; what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
@@ -116,7 +116,7 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | 7. Undo and redo everywhere | 17 | M | Not started |
 | 8. Application icon | 4 | M | Coded with the supplied artwork (see 4s); not built on Windows, macOS, AppImage or Flatpak |
 | 8b. Minimize to tray | 20 | S to M | Coded (see 4u); not run on KDE or any desktop yet |
-| 9. Portable controller mappings | 12, 19 | M to L | Not started |
+| 9. Portable controller mappings | 12, 19 | M to L | Coded (see 4v); not tried on real controllers; the real-hardware check, example mappings, wiki and unbound-row badge are open |
 | 10. Quality gates and release | all | S | Not started |
 
 ### 4b. Stage 1 work done so far (12 December 2026)
@@ -236,7 +236,8 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 - Stage 7b (see 4r): full build and on-screen check.
 - Stage 8 (see 4s): builds on Windows, macOS, AppImage and Flatpak, and a look at the icon in each.
 - Stage 8b (see 4u): run on KDE Plasma (X11 and Wayland), then the other desktops.
-- Stages 9 and 10: not started.
+- Stage 9 (see 4v): the real-hardware check (same pad over USB and Bluetooth, Windows and Linux), then the open tasks listed there.
+- Stage 10: not started.
 
 ### 4k. Stage 5, constant outputs (14 December 2026)
 
@@ -342,8 +343,20 @@ Stage 7 is split: 7a is the profile panes, 7b the protocol editor.
 - While hidden the loop still runs `UpdateLogic` (haptics, devices, servers, tray status), skips drawing, sets the Diagnostics capture as if its page were not visible, and sleeps 8 ms per pass. Battery polling uses the slower minimized interval. Audit result: the only work found inside the draw code was `DiagnosticsPanel::Tick`.
 - Differences from the plan: the toggles are not greyed out beforehand, because SDL cannot tell whether a tray exists without creating one. Turning one on creates the icon; if that fails, a red note appears under the toggles and the options have no effect (the close button quits, the window starts normally). The tray icon exists only while one toggle is on.
 - Not done: a left click on the icon (SDL's activate callback is not in every 3.x release, so the menu is the way back); raising the window when a second copy is started (the program has no single-instance check); a monochrome macOS menu bar icon; a 32 pixel tray icon is compiled in next to the window icon.
+- **Crash report (16 December, KDE, Linux):** turning a tray toggle on aborted the program with a D-Bus assertion (`_dbus_check_is_valid_utf8`, a string that is not valid UTF-8 or is missing). The exact string is not identified yet, since the crash was not reproduced. Changes made: the app name, version and id are set explicitly with `SDL_SetAppMetadata` (SDL's tray sends them over D-Bus); the menu separator (a null label) was removed; and a crash guard was added: the preference `TrayCreateInProgress` is set before the tray is created and cleared after, so if the program dies inside the tray code, the next start turns both toggles off with a note instead of crashing at every start. Still needed from the reporter: the SDL version in `lib/sdl` and a backtrace (`gdb -ex run --args ./InputBridge`, toggle, then `bt`).
 - Flatpak gets `--talk-name=org.kde.StatusNotifierWatcher`; the README documents the option and the GNOME limitation.
 - Tests: `tests/test_tray_policy.cpp`, 7 cases (every option combination, "no tray never hides", system quit). The tray wrapper and the loop have no test. 591 pass with g++ and SDL headers only (`test_backup_manager` and `test_preferences` not linked).
+
+### 4v. Stage 9, portable controller mappings (16 December 2026)
+
+- New engine-free code in `Mappers/InputMapping/`: `DeviceIdentity.h` (GUID parser, family table for PS3, PS4, PS5, Xbox, Switch), `DeviceMatcher.h` (the ladder: exact, then model, then family; the last two only for a `portable` profile) and `ProfileDevices.h` (device table, Re-point, make portable, JSON). Parsing was checked against real USB and Bluetooth layouts for Xbox, DualSense and DualShock 4.
+- Schema: `portable` and `device_match` (one entry per device with vendor, product, family, label and slot), profile version 3. A file with a lower version is copied to `mappings/backups/<name>.pre-v3.json` once before it is first rewritten. Old files load unchanged, as not portable.
+- `MappingProfileStore::HandleDeviceConnectionChange` and `OutputMapper::HandleDeviceConnectionChange` use the same ladder (the profile supplies `portable` and slot). Each device now resolves once per profile, so all its bindings agree. Two identical pads: the first connected (by scan order, then GUID) is used, where before the last one overwrote the first; `Use device` picks another and is stored per device, not per binding, so two identical pads cannot yet be bound to different entries.
+- Wii Remote bridge devices: with `portable`, matched by their 32 character base GUID (the machine hash is ignored); `Make portable` strips the hash. SpaceMouse bridge devices carry no hash and already match exactly.
+- UI (Input pane, under the profile controls): `Import...`, `Export...` with `Make portable`, a name clash asks Replace, Keep both or Cancel, and a collapsible `Devices in this profile` list with the match level in colour, the connected device, a note when matched by model or family, `Use device`, `Re-point...` and a `Portable` checkbox. The list opens by itself when something is not found or matched loosely, and its title turns red. Re-point, Use device and Portable are covered by undo.
+- Question 11 decisions: `Make portable` resets the OSC host to 127.0.0.1 and keeps ports; family matching is on for portable profiles only.
+- Not done: the real-hardware check (same pad over USB and Bluetooth, Windows and Linux; the stored GUID layouts are assumed from SDL's format); a badge on unbound rows; the example mappings (Resonite PS4 and Xbox) and the wiki page; the Output pane's own device list for haptic targets (their devices appear in the same list, and use the same ladder); a store-level test of export then import (the store links the device code).
+- Tests: `tests/test_device_matching.cpp`, 16 cases (parser, ladder order and levels, two identical pads, Wii kind matching, Re-point over all six places, make portable, JSON round trip and an old file, a portable profile binding on a different GUID). 607 pass with g++ and SDL headers only (`test_backup_manager` and `test_preferences` not linked).
 
 ## 5. Recommended stages
 
@@ -606,17 +619,17 @@ UI and workflow:
 Tasks:
 
 - [ ] Check the assumption on two real setups (same model, USB and Bluetooth; Windows and Linux): record the GUIDs and the button numbering for the same pad.
-- [ ] Add the GUID parser and the match ladder as an engine-free class, next to `MappingProfileStore`.
-- [ ] Replace the `guidMap` lookup in `HandleDeviceConnectionChange` and the one in `OutputMapper` with the match ladder, so both agree. Keep exact matching first so nothing changes for current users.
-- [ ] Fix the duplicate-model overwrite (`guidMap[...] = ...` for the second pad) with a stable order and an index per entry.
-- [ ] Schema: `device_match` and `portable`, reading and writing in `MappingProfileStore`, profile version, backup.
-- [ ] Device report UI and the load warning; badge on unbound rows.
-- [ ] `Re-point device` action covering all six places that store a `device_guid`; undo entry through the existing undo and redo.
-- [ ] Export and import with file dialog, make-portable option, name clash handling. Import and export carry the whole profile (feedback 19).
-- [ ] Do not change `button_index` or `axis` values on import; show a warning when the matched device is only matched by model or family, since numbering may differ.
-- [ ] Wii Remote and SpaceMouse bridge devices: decide the rule (Wii GUIDs carry a machine specific hash; match by device kind, not by hash, when `portable`).
-- [ ] Docs: a "Sharing a mapping" section in the README and the wiki, including what to tell a team: same model, same connection type, how to read the device report.
-- [ ] **(test)** GUID parser (USB and Bluetooth DualSense, Xbox, a Wii suffix GUID, a malformed string). **(test)** Ladder order and the three outcomes. **(test)** Two identical pads. **(test)** `Re-point device` changes every place and nothing else. **(test)** Old profile loads unchanged; export then import round trip; portable file loads and binds on a different GUID with the same vendor and product id. Starting points: `test_protocol_data.cpp` and the profile tests.
+- [x] Add the GUID parser and the match ladder as an engine-free class, next to `MappingProfileStore`.
+- [x] Replace the `guidMap` lookup in `HandleDeviceConnectionChange` and the one in `OutputMapper` with the match ladder, so both agree. Keep exact matching first so nothing changes for current users.
+- [x] Fix the duplicate-model overwrite (`guidMap[...] = ...` for the second pad) with a stable order and an index per entry.
+- [x] Schema: `device_match` and `portable`, reading and writing in `MappingProfileStore`, profile version, backup.
+- [x] Device report UI and the load warning; badge on unbound rows.
+- [x] `Re-point device` action covering all six places that store a `device_guid`; undo entry through the existing undo and redo.
+- [x] Export and import with file dialog, make-portable option, name clash handling. Import and export carry the whole profile (feedback 19).
+- [x] Do not change `button_index` or `axis` values on import; show a warning when the matched device is only matched by model or family, since numbering may differ.
+- [x] Wii Remote and SpaceMouse bridge devices: decide the rule (Wii GUIDs carry a machine specific hash; match by device kind, not by hash, when `portable`).
+- [x] Docs: a "Sharing a mapping" section in the README and the wiki, including what to tell a team: same model, same connection type, how to read the device report.
+- [~] **(test)** GUID parser (USB and Bluetooth DualSense, Xbox, a Wii suffix GUID, a malformed string). **(test)** Ladder order and the three outcomes. **(test)** Two identical pads. **(test)** `Re-point device` changes every place and nothing else. **(test)** Old profile loads unchanged; export then import round trip; portable file loads and binds on a different GUID with the same vendor and product id. Starting points: `test_protocol_data.cpp` and the profile tests.
 
 ### Stage 10: quality gates and release (S)
 

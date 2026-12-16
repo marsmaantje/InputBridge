@@ -151,6 +151,17 @@ struct ConstantMapping {
     SystemConstantSource system_source = SystemConstantSource::ServerRunning; // Kind::System
 };
 
+// One device a profile refers to (stage 9). Written on save from the GUIDs in the
+// bindings; `slot` picks one of several connected devices that match.
+struct SavedDevice {
+    std::string guid;
+    unsigned    vendor_id  = 0;
+    unsigned    product_id = 0;
+    std::string family;     // "ps4", "xbox", ... or empty
+    std::string label;      // for example "PS4 controller"
+    int         slot       = 0;
+};
+
 struct MappingProfile {
     std::string name;
     std::map<std::string, InputSource>      outputToInput;            // fieldId → axis source
@@ -161,6 +172,11 @@ struct MappingProfile {
     std::vector<ChannelMix>                 channelMixes;             // mixed sources → analog field
     std::vector<ConstantMapping>            constantMappings;         // fixed value / system flag → field
     std::map<std::string, bool>             digitalToggleStates;
+
+    // Device identity (stage 9). `portable` lets a saved GUID match a different
+    // device of the same model or family; off for older profiles.
+    bool                                    portable = false;
+    std::vector<SavedDevice>                devices;
 
     // Protocol selections
     std::string oscOutputProtocolId;
