@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 #include "Preferences/Preferences.h"
+#include "UI/SettingsPanel.h"
 
 class DeviceManager;
 class InputMapper;
@@ -46,6 +47,9 @@ struct SidebarContext {
 
     // Whether the pen "manual entry" button is drawn next to sliders app-wide
     bool& show_slider_edit_buttons;
+
+    // Close to tray and Start minimized (Settings page)
+    TraySettings tray;
 };
 
 /// Renders the full sidebar navigation panel and the right-hand content area.

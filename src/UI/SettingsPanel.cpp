@@ -251,7 +251,8 @@ void DrawSettingsContent(float&              user_ui_scale,
                          bool&               disable_keyboard_nav,
                          DeviceManager&      deviceManager,
                          bool&               show_named_inputs,
-                         bool&               show_slider_edit_buttons)
+                         bool&               show_slider_edit_buttons,
+                         TraySettings&       tray)
 {
     // -- Performance --------------------------------------------------------
     ImGui::Text("Application average %.3f ms/frame (%.1f FPS)",
@@ -352,6 +353,25 @@ void DrawSettingsContent(float&              user_ui_scale,
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "Adds a button for typing exact values.\nCtrl+Click also works.");
+
+    if (ImGui::Checkbox("Close to tray", &tray.closeToTray)) {
+        prefs.SetBool("CloseToTray", tray.closeToTray);
+        prefs.Save();
+        tray.changed();
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(
+            "The close button hides InputBridge to the system tray instead of quitting.\n"
+            "Use Quit in the tray menu to exit. The minimize button is not changed.");
+    if (ImGui::Checkbox("Start minimized", &tray.startMinimized)) {
+        prefs.SetBool("StartMinimized", tray.startMinimized);
+        prefs.Save();
+        tray.changed();
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Start with the window hidden in the system tray.");
+    if (!tray.error.empty())
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", tray.error.c_str());
     ImGui::Separator();
 
     // -- UI Scale controls --------------------------------------------------

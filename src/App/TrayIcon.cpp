@@ -1,0 +1,63 @@
+#include "TrayIcon.h"
+
+bool TrayIcon::Create(const unsigned char* rgba, int size, const char* tooltip) {
+    if (m_tray) return true;
+    m_error.clear();
+
+    m_icon = SDL_CreateSurfaceFrom(size, size, SDL_PIXELFORMAT_RGBA32, const_cast<unsigned char*>(rgba), size * 4);
+    if (!m_icon) {
+        m_error = SDL_GetError();
+        return false;
+    }
+    m_tray = SDL_CreateTray(m_icon, tooltip);
+    SDL_TrayMenu* menu = m_tray ? SDL_CreateTrayMenu(m_tray) : nullptr;
+    if (!menu) {
+        m_error = SDL_GetError();
+        Destroy();
+        return false;
+    }
+
+    m_showHide = SDL_InsertTrayEntryAt(menu, -1, m_hidden ? "Show InputBridge" : "Hide InputBridge",
+                                       SDL_TRAYENTRY_BUTTON);
+    m_status = SDL_InsertTrayEntryAt(menu, -1, m_statusText.empty() ? "InputBridge" : m_statusText.c_str(),
+                                     SDL_TRAYENTRY_BUTTON | SDL_TRAYENTRY_DISABLED);
+    SDL_InsertTrayEntryAt(menu, -1, nullptr, SDL_TRAYENTRY_BUTTON); // separator
+    SDL_TrayEntry* quit = SDL_InsertTrayEntryAt(menu, -1, "Quit", SDL_TRAYENTRY_BUTTON);
+    if (!m_showHide || !quit) {
+        m_error = SDL_GetError();
+        Destroy();
+        return false;
+    }
+    SDL_SetTrayEntryCallback(m_showHide, &TrayIcon::OnShowHide, this);
+    SDL_SetTrayEntryCallback(quit, &TrayIcon::OnQuit, this);
+    return true;
+}
+
+void TrayIcon::Destroy() {
+    if (m_tray) SDL_DestroyTray(m_tray); // also frees the menu and entries
+    m_tray = nullptr;
+    m_showHide = nullptr;
+    m_status = nullptr;
+    if (m_icon) SDL_DestroySurface(m_icon);
+    m_icon = nullptr;
+    m_request = static_cast<int>(Request::None);
+}
+
+void TrayIcon::SetWindowHidden(bool hidden) {
+    m_hidden = hidden;
+    if (m_showHide) SDL_SetTrayEntryLabel(m_showHide, hidden ? "Show InputBridge" : "Hide InputBridge");
+}
+
+void TrayIcon::SetStatus(const std::string& text) {
+    if (text == m_statusText) return; // only touch the menu when it changed
+    m_statusText = text;
+    if (m_status) SDL_SetTrayEntryLabel(m_status, text.c_str());
+}
+
+void SDLCALL TrayIcon::OnShowHide(void* userdata, SDL_TrayEntry*) {
+    static_cast<TrayIcon*>(userdata)->m_request = static_cast<int>(Request::ShowHide);
+}
+
+void SDLCALL TrayIcon::OnQuit(void* userdata, SDL_TrayEntry*) {
+    static_cast<TrayIcon*>(userdata)->m_request = static_cast<int>(Request::Quit);
+}

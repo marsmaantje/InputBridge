@@ -659,7 +659,8 @@ void DrawSidebarLayout(SidebarContext& ctx)
                 s_DisableKeyboardNav,
                 ctx.deviceManager,
                 ctx.show_named_inputs,
-                ctx.show_slider_edit_buttons);
+                ctx.show_slider_edit_buttons,
+                ctx.tray);
             break;
 
         case 6: // -- About ------------------------------------------------

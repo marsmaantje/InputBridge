@@ -300,6 +300,12 @@ target_compile_definitions(test_icon_assets PRIVATE IB_SOURCE_DIR="${CMAKE_SOURC
 target_link_libraries(test_icon_assets PRIVATE GTest::gtest_main)
 gtest_discover_tests(test_icon_assets)
 
+# test_tray_policy ------------------------------------------------------------
+add_executable(test_tray_policy test_tray_policy.cpp)
+target_include_directories(test_tray_policy PRIVATE ${IB_SRC})
+target_link_libraries(test_tray_policy PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_tray_policy)
+
 # test_category_catalog --------------------------------------------------------
 add_executable(test_category_catalog test_category_catalog.cpp)
 target_include_directories(test_category_catalog PRIVATE ${IB_SRC} ${IB_JSON})

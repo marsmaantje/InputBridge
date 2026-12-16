@@ -1,6 +1,7 @@
 #include "App/Log.h"
 #include "Application.h"
 #include "WindowIconData.h"
+#include "TrayPolicy.h"
 #include "AppLog.h"
 
 #define IMGUI_DEFINE_MATH_OPERATORS
@@ -19,6 +20,7 @@
 #include "Protocols/OSCProtocol.h"
 #include "Protocols/ProtocolManager.h"
 #include "Protocols/ProtocolRegistry.h"
+#include "UI/DiagnosticsPanel.h"
 #include "UI/EditableSlider.h"
 #include "UI/FontManager.h"
 #include "UI/InputDisplayStyle.h"
@@ -55,6 +57,9 @@ void Application::RegisterProtocols()
 
 void Application::SetSDLHints()
 {
+    // Closing the window must not end the program by itself: the close button
+    // may hide it to the tray. SDL_EVENT_QUIT then only comes from the system.
+    SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM,            "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM_HOME_LED,   "1");
@@ -122,7 +127,8 @@ bool Application::CreateAppWindow()
         return false;
     }
 
-    const Uint32 window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    // Created hidden; Init() shows it once it knows whether to start in the tray.
+    const Uint32 window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
     // Get version number from top of CMakeLists
     // Lets Wayland match the window to the desktop file and its icon.
     SDL_SetHint(SDL_HINT_APP_ID, "org.inputbridge.InputBridge");
@@ -381,10 +387,80 @@ bool Application::Init()
     SDL_SetRenderVSync(m_renderer, 1);
     m_lastMpsUpdate = SDL_GetTicks();
 
+    // Tray: create the icon if a setting needs it, then show or hide the window.
+    m_closeToTray    = m_prefs.GetBool("CloseToTray", false);
+    m_startMinimized = m_prefs.GetBool("StartMinimized", false);
+    ApplyTrayOptions();
+    if (TrayPolicy::Decide(TrayOptions(), TrayPolicy::Event::Start) == TrayPolicy::Action::HideWindow) {
+        m_windowHidden = true;
+        m_tray.SetWindowHidden(true);
+    } else {
+        SDL_ShowWindow(m_window);
+    }
+
     return true;
 }
 
 // -- ProcessEvents -------------------------------------------------------------
+
+TrayPolicy::Options Application::TrayOptions() const
+{
+    return {m_closeToTray, m_startMinimized, m_tray.Exists()};
+}
+
+void Application::ApplyTrayOptions()
+{
+    const bool wanted = m_closeToTray || m_startMinimized;
+    if (wanted && !m_tray.Exists()) {
+        if (m_tray.Create(kTrayIconPixels, kTrayIconSize, "InputBridge")) {
+            m_trayError.clear();
+            m_tray.SetWindowHidden(m_windowHidden);
+        } else {
+            m_trayError = "The system tray is not available here, so these options have no effect: " + m_tray.Error();
+        }
+    } else if (wanted) {
+        m_trayError.clear();
+    } else if (m_tray.Exists()) {
+        if (m_windowHidden) ShowFromTray(); // never leave a hidden window without a tray icon
+        m_tray.Destroy();
+        m_trayError.clear();
+    }
+}
+
+void Application::HideToTray()
+{
+    if (!m_tray.Exists()) return;
+    SDL_HideWindow(m_window);
+    m_windowHidden = true;
+    m_tray.SetWindowHidden(true);
+}
+
+void Application::ShowFromTray()
+{
+    SDL_ShowWindow(m_window);
+    SDL_RestoreWindow(m_window);
+    SDL_RaiseWindow(m_window);
+    m_windowHidden = false;
+    m_tray.SetWindowHidden(false);
+}
+
+void Application::HandleTrayRequests()
+{
+    switch (m_tray.TakeRequest()) {
+    case TrayIcon::Request::ShowHide:
+        if (TrayPolicy::Decide(TrayOptions(), TrayPolicy::Event::TrayShowHide, m_windowHidden) ==
+            TrayPolicy::Action::ShowWindow)
+            ShowFromTray();
+        else
+            HideToTray();
+        break;
+    case TrayIcon::Request::Quit:
+        m_running = false;
+        break;
+    case TrayIcon::Request::None:
+        break;
+    }
+}
 
 void Application::ProcessEvents()
 {
@@ -395,10 +471,14 @@ void Application::ProcessEvents()
         ImGui_ImplSDL3_ProcessEvent(&event);
 
         if (event.type == SDL_EVENT_QUIT)
-            m_running = false;
+            m_running = false; // the system asks us to quit; never hidden
         if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED
-            && event.window.windowID == SDL_GetWindowID(m_window))
-            m_running = false;
+            && event.window.windowID == SDL_GetWindowID(m_window)) {
+            if (TrayPolicy::Decide(TrayOptions(), TrayPolicy::Event::CloseButton) == TrayPolicy::Action::HideWindow)
+                HideToTray();
+            else
+                m_running = false;
+        }
 
         if (event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED
             && event.window.windowID == SDL_GetWindowID(m_window)) {
@@ -473,7 +553,7 @@ void Application::UpdateLogic(Uint64 frame_start_time)
     // Refresh battery percent / charging state on a timer (every 5 s active,
     // 30 s minimized).  Must run every frame so the timer fires on schedule;
     // the method itself gates SDL calls to the configured interval.
-    const bool isMinimized = (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MINIMIZED) != 0;
+    const bool isMinimized = m_windowHidden || (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MINIMIZED) != 0;
     DeviceManager::GetInstance().Update(isMinimized);
 
     // Periodic sensor re-enable (every 2 s) - safety net for Steam Input
@@ -506,6 +586,16 @@ void Application::UpdateLogic(Uint64 frame_start_time)
     // a connected client stops sending data for X seconds.
     OSCServer::GetInstance().CheckInactivity();
     WebSocketServer::GetInstance().CheckInactivity();
+
+    // Keep the tray's status line current (twice a second is plenty).
+    if (m_tray.Exists() && frame_start_time - m_lastTrayStatus >= 500) {
+        m_lastTrayStatus = frame_start_time;
+        auto& osc = OSCServer::GetInstance();
+        auto& ws  = WebSocketServer::GetInstance();
+        m_tray.SetStatus(TrayPolicy::StatusText(
+            osc.IsRunning(), ws.IsRunning(),
+            (osc.IsRunning() && osc.HasClients()) || (ws.IsRunning() && ws.GetClientCount() > 0)));
+    }
 
     // Cross-server check: if at least one server is running but neither has
     // any clients at all, stop all haptic effects on the transition edge.
@@ -581,7 +671,8 @@ void Application::RenderFrame(Uint64 frame_start_time)
         k_InitialHeight,
         m_running,
         m_showNamedInputs,
-        m_showSliderEditButtons
+        m_showSliderEditButtons,
+        {m_closeToTray, m_startMinimized, m_trayError, [this] { ApplyTrayOptions(); }}
     };
     DrawSidebarLayout(ctx);
 
@@ -618,6 +709,14 @@ void Application::Run()
         const Uint64 frame_start = SDL_GetTicks();
         ProcessEvents();
         UpdateLogic(frame_start);
+        HandleTrayRequests();
+        if (m_windowHidden) {
+            // No drawing and no vsync pacing: do the work that normally rides
+            // on the draw code, then sleep so the loop does not spin.
+            DiagnosticsPanel::Tick(false, m_prefs);
+            SDL_Delay(8);
+            continue;
+        }
         RenderFrame(frame_start);
     }
 }
@@ -626,6 +725,7 @@ void Application::Run()
 
 void Application::Shutdown()
 {
+    m_tray.Destroy(); // before SDL_Quit
     // -- Release all protocol instances first ----------------------------------
     // ProtocolManager is a static singleton constructed before OSCServer, so it
     // would be destroyed AFTER OSCServer during normal static teardown.

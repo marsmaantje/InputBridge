@@ -2,6 +2,8 @@
 
 #include <SDL3/SDL.h>
 #include <string>
+#include "App/TrayIcon.h"
+#include "App/TrayPolicy.h"
 #include "Preferences/Preferences.h"
 
 /// Top-level application object.  Owns the SDL window, renderer, and ImGui
@@ -53,6 +55,13 @@ private:
     void UpdateLogic(Uint64 frame_start_time);
     void RenderFrame(Uint64 frame_start_time);
 
+    // -- Tray (stage 8b) ---------------------------------------------------
+    TrayPolicy::Options TrayOptions() const;
+    void ApplyTrayOptions();   // creates or removes the tray icon to match the settings
+    void HideToTray();
+    void ShowFromTray();
+    void HandleTrayRequests();
+
     // -- SDL / ImGui objects -----------------------------------------------
     SDL_Window*   m_window   = nullptr;
     SDL_Renderer* m_renderer = nullptr;
@@ -67,6 +76,14 @@ private:
     bool  m_scaleWithWindow = false;
     bool  m_showNamedInputs = false;
     bool  m_showSliderEditButtons = true;
+
+    // -- Tray (persisted: CloseToTray, StartMinimized) ---------------------
+    TrayIcon    m_tray;
+    bool        m_closeToTray    = false;
+    bool        m_startMinimized = false;
+    bool        m_windowHidden   = false;
+    std::string m_trayError;       // shown in Settings when the tray cannot be created
+    Uint64      m_lastTrayStatus = 0;
 
     // -- Render settings ---------------------------------------------------
     bool m_running        = true;
