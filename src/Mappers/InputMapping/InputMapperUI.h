@@ -6,6 +6,7 @@
 
 #include "InputBindingListener.h"
 #include "Core/SnapshotHistory.h"
+#include "DeviceMatcher.h"
 #include "MappingTypes.h"
 #include <SDL3/SDL.h>
 #include <string>
@@ -33,6 +34,7 @@ class InputMapperUI {
     void DrawInputProtocolSelector();  // Input protocol combo for the active profile
     void DrawDeviceReport(MappingProfile& profile);   // devices the profile uses, how each matched
     void DrawProfileFiles();           // Export and Import
+    void DrawRepointPreview(const MappingProfile& profile, const DeviceCandidate& target); // what Re-point would do
     void DrawUndoControls();           // Undo/Redo buttons and shortcuts for the profile
 
   private:

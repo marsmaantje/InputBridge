@@ -79,6 +79,7 @@ class MappingProfileStore {
     int  RepointDevice(MappingProfile& profile, const std::string& from, const std::string& to);
     void SetDeviceSlot(MappingProfile& profile, const std::string& guid, int slot);
     void SetPortable(MappingProfile& profile, bool portable);
+    void SetAutoMap(MappingProfile& profile, bool autoMap);
 
     // Whole-profile files. Export writes every section; `makePortable` marks the
     // copy portable and drops machine specific data. Import reads a file.

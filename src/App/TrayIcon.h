@@ -36,6 +36,10 @@ class TrayIcon {
     SDL_TrayEntry* m_showHide = nullptr;
     SDL_TrayEntry* m_status = nullptr;
     std::string    m_statusText;
+    // SDL may keep the label pointer instead of copying it, so a label must stay
+    // valid until the next one replaces it: two buffers, written alternately.
+    std::string    m_labelBuffer[2];
+    int            m_labelIndex = 0;
     std::string    m_error;
     bool           m_hidden = false;
     std::atomic<int> m_request{static_cast<int>(Request::None)};

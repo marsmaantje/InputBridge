@@ -19,7 +19,8 @@ bool TrayIcon::Create(const unsigned char* rgba, int size, const char* tooltip) 
 
     m_showHide = SDL_InsertTrayEntryAt(menu, -1, m_hidden ? "Show InputBridge" : "Hide InputBridge",
                                        SDL_TRAYENTRY_BUTTON);
-    m_status = SDL_InsertTrayEntryAt(menu, -1, m_statusText.empty() ? "InputBridge" : m_statusText.c_str(),
+    m_labelBuffer[m_labelIndex] = m_statusText.empty() ? "InputBridge" : m_statusText;
+    m_status = SDL_InsertTrayEntryAt(menu, -1, m_labelBuffer[m_labelIndex].c_str(),
                                      SDL_TRAYENTRY_BUTTON | SDL_TRAYENTRY_DISABLED);
     SDL_TrayEntry* quit = SDL_InsertTrayEntryAt(menu, -1, "Quit", SDL_TRAYENTRY_BUTTON);
     if (!m_showHide || !quit) {
@@ -50,7 +51,12 @@ void TrayIcon::SetWindowHidden(bool hidden) {
 void TrayIcon::SetStatus(const std::string& text) {
     if (text == m_statusText) return; // only touch the menu when it changed
     m_statusText = text;
-    if (m_status) SDL_SetTrayEntryLabel(m_status, text.c_str());
+    if (!m_status) return;
+    // `text` is usually a temporary: never hand its buffer to SDL. Fill the buffer
+    // the menu is not showing, so the old label stays valid while it is replaced.
+    m_labelIndex ^= 1;
+    m_labelBuffer[m_labelIndex] = text;
+    SDL_SetTrayEntryLabel(m_status, m_labelBuffer[m_labelIndex].c_str());
 }
 
 void SDLCALL TrayIcon::OnShowHide(void* userdata, SDL_TrayEntry*) {

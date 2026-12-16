@@ -176,6 +176,10 @@ struct MappingProfile {
     // Device identity (stage 9). `portable` lets a saved GUID match a different
     // device of the same model or family; off for older profiles.
     bool                                    portable = false;
+    // The user's switch: a binding may use a connected device of the same model
+    // or family when its own device is not connected. Off by default.
+    bool                                    autoMap = false;
+    bool AllowsLooseMatch() const { return portable || autoMap; }
     std::vector<SavedDevice>                devices;
 
     // Protocol selections

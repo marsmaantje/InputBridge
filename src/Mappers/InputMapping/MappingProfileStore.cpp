@@ -473,6 +473,7 @@ void MappingProfileStore::RestoreEditState(const std::string& state) {
         profile->channelMixes             = std::move(restored.channelMixes);
         profile->constantMappings         = std::move(restored.constantMappings);
         profile->portable                 = restored.portable;
+        profile->autoMap                  = restored.autoMap;
         profile->devices                  = std::move(restored.devices);
         HandleDeviceConnectionChange();
         OutputMapper::GetInstance().SetActiveHapticTargets(&profile->hapticTargets);
@@ -586,7 +587,7 @@ void MappingProfileStore::ActivateProfile(int index) {
         const MappingProfile* active = CurrentProfile();
         if (!active) return {false, 0};
         const SavedDevice* saved = FindSavedDevice(*active, guid);
-        return {active->portable, saved ? saved->slot : 0};
+        return {active->AllowsLooseMatch(), saved ? saved->slot : 0};
     });
 
     // --- Atomic profile swap ------------------------------------------------
@@ -639,7 +640,7 @@ std::vector<DeviceCandidate> MappingProfileStore::CollectDeviceCandidates() cons
 
 DeviceMatch MappingProfileStore::ResolveDevice(const MappingProfile& profile, const std::string& guid) const {
     const SavedDevice* saved = FindSavedDevice(profile, guid);
-    return MatchDevice(guid, saved ? saved->slot : 0, profile.portable, CollectDeviceCandidates());
+    return MatchDevice(guid, saved ? saved->slot : 0, profile.AllowsLooseMatch(), CollectDeviceCandidates());
 }
 
 void MappingProfileStore::HandleDeviceConnectionChange() {
@@ -652,7 +653,7 @@ void MappingProfileStore::HandleDeviceConnectionChange() {
             auto it = resolved.find(guid);
             if (it == resolved.end()) {
                 const SavedDevice* saved = FindSavedDevice(p, guid);
-                it = resolved.emplace(guid, MatchDevice(guid, saved ? saved->slot : 0, p.portable, candidates).id).first;
+                it = resolved.emplace(guid, MatchDevice(guid, saved ? saved->slot : 0, p.AllowsLooseMatch(), candidates).id).first;
             }
             return it->second;
         };
@@ -684,7 +685,7 @@ std::vector<MappingProfileStore::DeviceReportRow> MappingProfileStore::DeviceRep
         const SavedDevice* saved = FindSavedDevice(profile, guid);
         row.slot = saved ? saved->slot : 0;
         row.label = saved && !saved->label.empty() ? saved->label : DeviceLabel(ParseDeviceGuid(guid));
-        row.match = MatchDevice(guid, row.slot, profile.portable, candidates);
+        row.match = MatchDevice(guid, row.slot, profile.AllowsLooseMatch(), candidates);
         row.bindings = count;
         rows.push_back(std::move(row));
     }
@@ -703,6 +704,12 @@ int MappingProfileStore::RepointDevice(MappingProfile& profile, const std::strin
 void MappingProfileStore::SetDeviceSlot(MappingProfile& profile, const std::string& guid, int slot) {
     RefreshDeviceTable(profile);
     if (SavedDevice* d = FindSavedDevice(profile, guid)) d->slot = std::max(slot, 0);
+    HandleDeviceConnectionChange();
+    SaveProfile(profile);
+}
+
+void MappingProfileStore::SetAutoMap(MappingProfile& profile, bool autoMap) {
+    profile.autoMap = autoMap;
     HandleDeviceConnectionChange();
     SaveProfile(profile);
 }

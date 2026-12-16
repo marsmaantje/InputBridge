@@ -201,3 +201,63 @@ TEST(ProfileDevices, PortableProfileBindsOnADifferentGuid) {
     EXPECT_EQ(match.level, MatchLevel::Model);
     EXPECT_EQ(match.id, 4u);
 }
+
+// -- Auto-map flag and re-point preview ---------------------------------------
+
+TEST(AutoMap, AllowsLooseMatchFromEitherFlag) {
+    MappingProfile p;
+    EXPECT_FALSE(p.AllowsLooseMatch());
+    p.autoMap = true;
+    EXPECT_TRUE(p.AllowsLooseMatch());
+    p.autoMap = false;
+    p.portable = true;
+    EXPECT_TRUE(p.AllowsLooseMatch());
+}
+
+TEST(AutoMap, SameTypeDeviceIsUsedOnlyWhenOn) {
+    // A saved DualShock 4 finds a connected DualShock 4 over Bluetooth only with the flag on.
+    const std::vector<DeviceCandidate> devices = {Dev(7, kDualShock4Bt, 0)};
+    MappingProfile p;
+    EXPECT_EQ(MatchDevice(kDualShock4Usb, 0, p.AllowsLooseMatch(), devices).level, MatchLevel::None);
+    p.autoMap = true;
+    EXPECT_EQ(MatchDevice(kDualShock4Usb, 0, p.AllowsLooseMatch(), devices).level, MatchLevel::Model);
+}
+
+TEST(AutoMap, FlagSurvivesJsonAndOldFilesAreOff) {
+    MappingProfile p;
+    p.autoMap = true;
+    nlohmann::json j;
+    SerializeDevices(p, j);
+    MappingProfile back;
+    ParseDevices(j, back);
+    EXPECT_TRUE(back.autoMap);
+    MappingProfile old;
+    ParseDevices(nlohmann::json::object(), old);
+    EXPECT_FALSE(old.autoMap);
+}
+
+TEST(RepointPreview, ListsBindingsOfOneDeviceAndChecksFit) {
+    MappingProfile p;
+    p.outputToInput["steer"].deviceGuid = kXboxUsb;
+    p.outputToInput["steer"].axisIndex = 0;
+    p.outputToInput["throttle"].deviceGuid = kDualSenseUsb; // another device: not listed
+    ButtonToDigitalMapping b;
+    b.device_guid = kXboxUsb;
+    b.button_index = 12;
+    b.target_field_id = "horn";
+    p.digitalMappings.push_back(b);
+
+    const auto rows = PreviewRepoint(p, kXboxUsb, [](InputSource::SensorChannel) { return std::string("sensor"); });
+    ASSERT_EQ(rows.size(), 2u);
+
+    const InputCounts small{true, 2, 8, 1};
+    int fits = 0, missing = 0;
+    for (const auto& r : rows) {
+        const InputFit f = CheckFit(r, small);
+        fits += f == InputFit::Fits;
+        missing += f == InputFit::Missing;
+    }
+    EXPECT_EQ(fits, 1);    // axis 0 exists
+    EXPECT_EQ(missing, 1); // button 12 does not
+    EXPECT_EQ(CheckFit(rows[0], InputCounts{}), InputFit::Unknown);
+}

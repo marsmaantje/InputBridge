@@ -88,6 +88,80 @@ inline int RepointDevice(MappingProfile& p, const std::string& from, const std::
     return changed;
 }
 
+// -- Re-point preview ---------------------------------------------------------
+// What a re-point would move, one row per binding of the device, and whether the
+// new device has the input the binding reads. Nothing is changed.
+
+struct BindingPreview {
+    enum class Kind { Axis, Button, Hat, Sensor, Haptic };
+    std::string output; // the field id or target the input feeds
+    Kind kind = Kind::Axis;
+    int  index = -1;    // axis, button or hat number
+    int  hatMask = 0;   // SDL_HAT_* bits of a hat direction (0 = whole hat)
+    std::string sensor; // the sensor channel of a Sensor row
+};
+
+enum class InputFit { Fits, Missing, Unknown };
+
+// How many inputs a device has. `known` is false when they cannot be read.
+struct InputCounts {
+    bool known = false;
+    int axes = 0, buttons = 0, hats = 0;
+};
+
+inline InputFit CheckFit(const BindingPreview& row, const InputCounts& to) {
+    if (row.kind == BindingPreview::Kind::Sensor || row.kind == BindingPreview::Kind::Haptic || !to.known)
+        return InputFit::Unknown;
+    const int have = row.kind == BindingPreview::Kind::Axis ? to.axes
+                   : row.kind == BindingPreview::Kind::Button ? to.buttons : to.hats;
+    return row.index >= 0 && row.index < have ? InputFit::Fits : InputFit::Missing;
+}
+
+// `sensorName` turns a sensor channel into text (the caller owns the names).
+template <class SensorName>
+std::vector<BindingPreview> PreviewRepoint(const MappingProfile& p, const std::string& from, SensorName&& sensorName) {
+    using Kind = BindingPreview::Kind;
+    std::vector<BindingPreview> rows;
+    const auto fromSource = [&](const std::string& output, const InputSource& s) {
+        if (s.deviceGuid != from) return;
+        BindingPreview r;
+        r.output = output;
+        if (s.sensorChannel != InputSource::SensorChannel::None) {
+            r.kind = Kind::Sensor;
+            r.sensor = sensorName(s.sensorChannel);
+        } else {
+            r.index = s.axisIndex;
+        }
+        rows.push_back(std::move(r));
+    };
+    const auto fromButton = [&](const std::string& output, const std::string& guid, int button, int hat, int mask,
+                                InputSource::SensorChannel sensor) {
+        if (guid != from) return;
+        BindingPreview r;
+        r.output = output;
+        if (sensor != InputSource::SensorChannel::None) { r.kind = Kind::Sensor; r.sensor = sensorName(sensor); }
+        else if (hat >= 0)                              { r.kind = Kind::Hat; r.index = hat; r.hatMask = mask; }
+        else                                            { r.kind = Kind::Button; r.index = button; }
+        rows.push_back(std::move(r));
+    };
+    for (const auto& [field, src] : p.outputToInput) fromSource(field, src);
+    for (const auto& b : p.buttonMappings)
+        fromButton(b.target_output_name, b.device_guid, b.button_index, b.hat_index, b.hat_mask, b.sensor_channel);
+    for (const auto& d : p.digitalMappings)
+        fromButton(d.target_field_id, d.device_guid, d.button_index, d.hat_index, d.hat_mask, d.sensor_channel);
+    for (const auto& a : p.analogToDigitalMappings) fromSource(a.target_field_id, a.source);
+    for (const auto& mix : p.channelMixes)
+        for (const auto& ms : mix.sources) fromSource(mix.target_field_id, ms.source);
+    for (const auto& t : p.hapticTargets)
+        if (t.device_guid == from) {
+            BindingPreview r;
+            r.output = t.name.empty() ? "Haptic target " + std::to_string(t.virtual_id) : t.name;
+            r.kind = Kind::Haptic;
+            rows.push_back(std::move(r));
+        }
+    return rows;
+}
+
 // Prepares a profile for sharing: marks it portable, drops what is specific to
 // this machine (the hash suffix of a Wii Remote bridge GUID, and the host the
 // OSC messages are sent to).
@@ -107,6 +181,7 @@ inline void MakePortable(MappingProfile& p) {
 
 inline void SerializeDevices(const MappingProfile& profile, nlohmann::json& data) {
     data["portable"] = profile.portable;
+    data["auto_map"] = profile.autoMap;
     data["device_match"] = nlohmann::json::array();
     for (const auto& d : BuildDeviceTable(profile)) {
         nlohmann::json j = {{"guid", d.guid}, {"vendor_id", d.vendor_id}, {"product_id", d.product_id},
@@ -118,6 +193,7 @@ inline void SerializeDevices(const MappingProfile& profile, nlohmann::json& data
 
 inline void ParseDevices(const nlohmann::json& data, MappingProfile& p) {
     p.portable = data.value("portable", false);
+    p.autoMap = data.value("auto_map", false);
     if (data.contains("device_match") && data["device_match"].is_array()) {
         for (const auto& item : data["device_match"]) {
             if (!item.is_object() || !item.contains("guid") || !item["guid"].is_string()) continue;

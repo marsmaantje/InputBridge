@@ -218,6 +218,37 @@ ImVec4 MatchColor(MatchLevel level) {
     }
 }
 
+std::string HatDirections(int mask) {
+    std::string out;
+    if (mask & SDL_HAT_UP) out += " Up";
+    if (mask & SDL_HAT_DOWN) out += " Down";
+    if (mask & SDL_HAT_LEFT) out += " Left";
+    if (mask & SDL_HAT_RIGHT) out += " Right";
+    return out;
+}
+
+// The input as saved: numbers only, because the old device may not be connected.
+std::string SavedInputText(const BindingPreview& r) {
+    switch (r.kind) {
+    case BindingPreview::Kind::Axis:   return "Axis " + std::to_string(r.index);
+    case BindingPreview::Kind::Button: return "Button " + std::to_string(r.index);
+    case BindingPreview::Kind::Hat:    return "Hat " + std::to_string(r.index) + HatDirections(r.hatMask);
+    case BindingPreview::Kind::Sensor: return r.sensor;
+    case BindingPreview::Kind::Haptic: return "Haptic output";
+    }
+    return {};
+}
+
+// The same input on the new device, by the name that device gives it.
+std::string NewInputText(const BindingPreview& r, const DeviceState* to) {
+    if (!to || r.kind == BindingPreview::Kind::Sensor || r.kind == BindingPreview::Kind::Haptic) return SavedInputText(r);
+    switch (r.kind) {
+    case BindingPreview::Kind::Axis:   return InputLabelProvider::GetAxisLabel(*to, r.index).name;
+    case BindingPreview::Kind::Button: return InputLabelProvider::GetButtonLabel(*to, r.index).name;
+    default:                           return SavedInputText(r);
+    }
+}
+
 } // namespace
 
 void InputMapperUI::DrawProfileFiles() {
@@ -304,6 +335,13 @@ void InputMapperUI::DrawProfileFiles() {
 }
 
 void InputMapperUI::DrawDeviceReport(MappingProfile& profile) {
+    bool autoMap = profile.autoMap;
+    if (ImGui::Checkbox("Auto-map to compatible devices", &autoMap)) m_Store.SetAutoMap(profile, autoMap);
+    ImGui::SetItemTooltip("Off: a binding only finds the exact device it was made with.\n"
+                          "On: when that device is not connected, the profile uses a connected device of the\n"
+                          "same model, or of the same type (PS4, PS5, Xbox, Switch). Button and axis numbers\n"
+                          "are used as saved. Use Re-point to check them first.");
+
     const auto rows = m_Store.DeviceReport(profile);
     if (rows.empty()) return;
 
@@ -323,9 +361,8 @@ void InputMapperUI::DrawDeviceReport(MappingProfile& profile) {
 
     bool portable = profile.portable;
     if (ImGui::Checkbox("Portable", &portable)) m_Store.SetPortable(profile, portable);
-    ImGui::SetItemTooltip("Off: a binding only finds the exact device it was made with.\n"
-                          "On: it may also use another device of the same model (USB or Bluetooth, any PC),\n"
-                          "or of the same family (PS4, PS5, Xbox, Switch).");
+    ImGui::SetItemTooltip("Marks the profile as made to be shared. Like Auto-map, it lets a binding use another\n"
+                          "device of the same model (USB or Bluetooth, any PC) or of the same type.");
 
     const auto devices = m_Store.CollectDeviceCandidates();
     for (size_t i = 0; i < rows.size(); ++i) {
@@ -377,6 +414,7 @@ void InputMapperUI::DrawDeviceReport(MappingProfile& profile) {
                         m_RepointChoice = i;
                 ImGui::EndCombo();
             }
+            DrawRepointPreview(profile, devices[m_RepointChoice]);
         }
         ImGui::Separator();
         ImGui::BeginDisabled(devices.empty());
@@ -388,6 +426,66 @@ void InputMapperUI::DrawDeviceReport(MappingProfile& profile) {
         ImGui::SameLine();
         if (ImGui::Button("Cancel", ImVec2(120, 0))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
+    }
+}
+
+void InputMapperUI::DrawRepointPreview(const MappingProfile& profile, const DeviceCandidate& target) {
+    const auto rows = PreviewRepoint(profile, m_RepointFrom, [](SC ch) { return std::string(SensorChannelName(ch)); });
+    if (rows.empty()) {
+        ImGui::TextDisabled("Nothing in this profile uses that device.");
+        return;
+    }
+
+    // Only a device the app has opened can be checked (Wii Remote and 3Dconnexion
+    // bridge joysticks are not in the device list).
+    const DeviceState* to = nullptr;
+    for (const auto& d : m_DeviceManager.GetDevices())
+        if (d.instance_id == target.id) to = &d;
+    InputCounts counts;
+    if (to) counts = {true, to->num_axes, to->num_buttons, to->num_hats};
+
+    int fits = 0, missing = 0;
+    for (const auto& r : rows) {
+        const InputFit fit = CheckFit(r, counts);
+        if (fit == InputFit::Fits) ++fits;
+        else if (fit == InputFit::Missing) ++missing;
+    }
+
+    ImGui::Spacing();
+    ImGui::Text("Preview: %d binding%s will move", (int)rows.size(), rows.size() == 1 ? "" : "s");
+    if (!counts.known)
+        ImGui::TextDisabled("This device's inputs cannot be read, so they are not checked.");
+    else if (missing)
+        ImGui::TextColored(MatchColor(MatchLevel::None), "%d of them read an input this device does not have.", missing);
+    else
+        ImGui::TextColored(MatchColor(MatchLevel::Exact), "All %d checkable inputs exist on this device.", fits);
+    ImGui::TextDisabled("Button and axis numbers are kept as saved; only the device changes.");
+
+    const float rowH = ImGui::GetTextLineHeightWithSpacing();
+    const float height = std::min(static_cast<float>(rows.size() + 1), 12.f) * rowH + ImGui::GetStyle().FramePadding.y * 2;
+    if (ImGui::BeginTable("##repointpreview", 4,
+                          ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp,
+                          ImVec2(ImGui::GetFontSize() * 40.f, height))) {
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableSetupColumn("Output");
+        ImGui::TableSetupColumn("Saved input");
+        ImGui::TableSetupColumn("On new device");
+        ImGui::TableSetupColumn("Result");
+        ImGui::TableHeadersRow();
+        for (const auto& r : rows) {
+            const InputFit fit = CheckFit(r, counts);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(r.output.c_str());
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(SavedInputText(r).c_str());
+            ImGui::TableNextColumn();
+            if (fit == InputFit::Missing) ImGui::TextDisabled("-");
+            else ImGui::TextUnformatted(NewInputText(r, to).c_str());
+            ImGui::TableNextColumn();
+            if (fit == InputFit::Fits)         ImGui::TextColored(MatchColor(MatchLevel::Exact), "OK");
+            else if (fit == InputFit::Missing) ImGui::TextColored(MatchColor(MatchLevel::None), "No such input");
+            else                               ImGui::TextDisabled("Not checked");
+        }
+        ImGui::EndTable();
     }
 }
 
