@@ -31,7 +31,7 @@
 // -- Persistent sidebar state -------------------------------------------------
 // Section IDs (the sidebar shows About last): 0=Devices  1=Input  2=Output  3=Network
 //              4=Protocols  5=Settings  6=About  7=DebugLog
-//              8=Diagnostics
+//              8=Diagnostics  9=Profiles
 // The active section is not persisted, so new ids are appended without a migration.
 static int   g_ActiveSection   = 0;
 static bool  g_SidebarExpanded = true;
@@ -353,6 +353,7 @@ void DrawSidebarLayout(SidebarContext& ctx)
 
     // Main navigation entries
     NavItem(ICON_FA_GAMEPAD,   "Devices",   0);
+    NavItem(ICON_FA_ADDRESS_CARD, "Profiles", 9);
     NavItem(ICON_FA_SLIDERS,   "Input",     1);
     NavItem(ICON_FA_BOLT,      "Output",    2);
     NavItem(ICON_FA_WIFI,      "Network",   3);
@@ -363,9 +364,9 @@ void DrawSidebarLayout(SidebarContext& ctx)
 
     // Utility navigation entries
     NavItem(ICON_FA_FILE_CODE,   "Protocols", 4);
-    NavItem(ICON_FA_GEAR,        "Settings",  5);
-    NavItem(ICON_FA_BUG,         "Debug Log", 7);
     NavItem(ICON_FA_MAGNIFYING_GLASS, "Diagnostics", 8);
+    NavItem(ICON_FA_BUG,         "Debug Log", 7);
+    NavItem(ICON_FA_GEAR,        "Settings",  5);
     NavItem(ICON_FA_INFO_CIRCLE, "About",     6); // last; the ids do not follow the order
 
     ImGui::EndChild(); // ##NavScroll
@@ -437,7 +438,8 @@ void DrawSidebarLayout(SidebarContext& ctx)
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
 
-    // Profile selector is always pinned at the top of the content area.
+    // Active Profile selector is always pinned at the top of the content area.
+    // It also runs the per-frame device-change and binding-listener updates.
     ctx.inputMapper.DrawProfileSelector();
     ImGui::Spacing();
     ImGui::Separator();
@@ -678,6 +680,10 @@ void DrawSidebarLayout(SidebarContext& ctx)
             DiagnosticsPanel::Draw(ctx.prefs, ids);
             break;
         }
+
+        case 9: // -- Profiles ---------------------------------------------
+            ctx.inputMapper.DrawProfileManagement();
+            break;
     }
 
     ImGui::EndChild(); // ##SectionScroll

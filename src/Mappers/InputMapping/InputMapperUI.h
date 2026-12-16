@@ -26,7 +26,8 @@ class InputMapperUI {
                   OutputRuntimeUpdater& updater);
 
     void DrawContent();
-    void DrawProfileSelector();        // Profile selector bar only (no Begin/End)
+    void DrawProfileSelector();        // Active Profile combo and per-frame updates (no Begin/End)
+    void DrawProfileManagement();      // Profiles page content (no Begin/End)
     void DrawMappingContent();         // Mapping content only (no Begin/End)
     void DrawOutputProtocolSelector(); // Output protocol combo for the active profile
     void DrawInputProtocolSelector();  // Input protocol combo for the active profile

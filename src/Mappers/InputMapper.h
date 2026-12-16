@@ -53,6 +53,7 @@ class InputMapper {
 
     void DrawContent() { m_UI.DrawContent(); }
     void DrawProfileSelector() { m_UI.DrawProfileSelector(); }
+    void DrawProfileManagement() { m_UI.DrawProfileManagement(); }
     void DrawMappingContent() { m_UI.DrawMappingContent(); }
     void DrawOutputProtocolSelector() { m_UI.DrawOutputProtocolSelector(); }
     void DrawInputProtocolSelector() { m_UI.DrawInputProtocolSelector(); }

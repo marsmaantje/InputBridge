@@ -124,6 +124,7 @@ InputMapperUI::InputMapperUI(const DeviceManager& deviceManager, MappingProfileS
 void InputMapperUI::DrawContent() {
     ImGui::Begin("Input Mapper");
     DrawProfileSelector(); // calls HandleDeviceConnectionChange + listener update
+    DrawProfileManagement();
     DrawMappingContent();
     ImGui::End();
 }
@@ -431,10 +432,6 @@ void InputMapperUI::DrawProfileSelector() {
         m_Listener.CancelListening();
     }
 
-    // Profile management
-    ImGui::Text("Mapping Profiles");
-    ImGui::Separator();
-
     auto& profiles = m_Store.Profiles();
     int selectedIndex = m_Store.SelectedIndex();
     int newIndex = selectedIndex;
@@ -451,8 +448,14 @@ void InputMapperUI::DrawProfileSelector() {
     // haptic targets, protocol IDs, and server settings all change together.
     if (newIndex == -2) m_Store.ActivateProfile(-1);
     else if (newIndex != selectedIndex && newIndex >= 0) m_Store.ActivateProfile(newIndex);
+}
 
-    selectedIndex = m_Store.SelectedIndex();
+void InputMapperUI::DrawProfileManagement() {
+    ImGui::Text("Mapping Profiles");
+    ImGui::Separator();
+
+    auto& profiles = m_Store.Profiles();
+    const int selectedIndex = m_Store.SelectedIndex();
     float avail = ImGui::GetContentRegionAvail().x;
     float spc = ImGui::GetStyle().ItemSpacing.x;
     float cw = ImGui::CalcTextSize("Create New").x + ImGui::GetStyle().FramePadding.x * 2;
