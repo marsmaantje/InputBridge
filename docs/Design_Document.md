@@ -114,10 +114,10 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Complete; Diagnostics page and side by side view (16) confirmed by the reporter |
 | 5. Constant outputs | 11 | M | Code complete and tested; `Constant Outputs` section in the Input pane not yet seen in the running app |
 | 6. Editable field and category catalog | 5, 6, 7, 8 | L | 6a code complete and tested; reset to defaults and editing a shipped field confirmed by the reporter, the missing-field row not yet seen; 6b code complete and tested, not yet seen in the running app; 6c coded (see 4n), not yet built in full or seen; 6d coded (see 4o), not yet built in full or seen; 6e coded (see 4p) |
-| 7. Undo and redo everywhere | 17 | M | Not started |
+| 7. Undo and redo everywhere | 17 | M | Coded (7a, see 4q; 7b, see 4r); not yet built in full or seen in the running app |
 | 8. Application icon | 4 | M | Coded with the supplied artwork (see 4s); not built on Windows, macOS, AppImage or Flatpak |
 | 8b. Minimize to tray | 20 | S to M | Coded (see 4u); not run on KDE or any desktop yet |
-| 9. Portable controller mappings | 12, 19 | M to L | Coded (see 4v); not tried on real controllers; the real-hardware check, example mappings, wiki and unbound-row badge are open |
+| 9. Portable controller mappings | 12, 19 | M to L | Coded (see 4v, 4x); not tried on real controllers; the real-hardware check, example mappings, wiki page and a store-level export/import test are open |
 | 10. Quality gates and release | all | S | Not started |
 
 ### 4b. Stage 1 work done so far (12 December 2026)
@@ -356,7 +356,7 @@ Stage 7 is split: 7a is the profile panes, 7b the protocol editor.
 - Wii Remote bridge devices: with `portable`, matched by their 32 character base GUID (the machine hash is ignored); `Make portable` strips the hash. SpaceMouse bridge devices carry no hash and already match exactly.
 - UI (Input pane, under the profile controls): `Import...`, `Export...` with `Make portable`, a name clash asks Replace, Keep both or Cancel, and a collapsible `Devices in this profile` list with the match level in colour, the connected device, a note when matched by model or family, `Use device`, `Re-point...` and a `Portable` checkbox. The list opens by itself when something is not found or matched loosely, and its title turns red. Re-point, Use device and Portable are covered by undo.
 - Question 11 decisions: `Make portable` resets the OSC host to 127.0.0.1 and keeps ports; family matching is on for portable profiles only.
-- Not done: the real-hardware check (same pad over USB and Bluetooth, Windows and Linux; the stored GUID layouts are assumed from SDL's format); a badge on unbound rows; the example mappings (Resonite PS4 and Xbox) and the wiki page; the Output pane's own device list for haptic targets (their devices appear in the same list, and use the same ladder); a store-level test of export then import (the store links the device code).
+- Not done: the real-hardware check (same pad over USB and Bluetooth, Windows and Linux; the stored GUID layouts are assumed from SDL's format); the example mappings (Resonite PS4 and Xbox) and the wiki page; the Output pane's own device list for haptic targets (their devices appear in the same list, and use the same ladder); a store-level test of export then import (the store links the device code).
 - Tests: `tests/test_device_matching.cpp`, 16 cases (parser, ladder order and levels, two identical pads, Wii kind matching, Re-point over all six places, make portable, JSON round trip and an old file, a portable profile binding on a different GUID). 607 pass with g++ and SDL headers only (`test_backup_manager` and `test_preferences` not linked).
 
 ### 4w. Re-point preview: live Value (feedback 21, requested by marsmaantje, 16 December 2026)
@@ -368,6 +368,11 @@ Stage 7 is split: 7a is the profile panes, 7b the protocol editor.
 - Layout: the dialog is no longer auto-sized. It opens at 80 % of the window width and 70 % of its height (at most 70 by 32 font heights), can be resized, and is kept inside the window. Only the table scrolls: it fills the room left above the buttons. The columns are resizable (drag a header border); Output, Saved input and On new device start at the width of their content, Value at 5 font heights, and Result takes the width that is left, so the table fits the dialog by default. A horizontal scrollbar appears only when the columns together are wider than the dialog, and a vertical one only when the rows are taller than the table. The rest of the dialog (heading, device combo, preview summary lines) is sized to the dialog: the combo is full width and the text wraps.
 - Diagnostics graphs (same follow-up): the history of an entry holds one value per change, so a boolean that toggles drew a zigzag with a tooth per sample (48 samples in 110 px). Rows whose OSC type tags are all `T` or `F` now plot only the last 12 samples on a fixed 0 to 1 scale (`IsBoolRow`, `kBoolGraphSamples` in `DiagnosticsPanel.cpp`), which is about the line density of the old Re-point graph. Numeric rows are unchanged. `NetworkDebugPanel.cpp` has the same call but is not in `CMakeLists.txt`, so it was left alone.
 - Not done: the data type of the output field (for example the OSC type of the field the row feeds) is not shown, because the preview rows carry only the field id; showing it needs a registry lookup per row. A test for the new code is not added: the reading needs an open SDL joystick, so it is checked by hand. The change was not compiled in the sandbox (no SDL or Dear ImGui headers there), so a build on a platform that has them is the first thing to check.
+
+### 4x. Stage 9, badge on unbound rows (16 December 2026)
+
+- A binding whose saved device is not connected showed a plain `None` in its device combo, the same as a binding that was never set. The device combo now shows `Not found: <saved label>` (for example `Not found: PS5 controller`) in red, with a tooltip that says the binding does nothing until the device is plugged in or re-pointed. Covered: the axis source combo (`DrawAxisCombo`, used by the analog output, analog to digital and channel mix rows), the digital output device combo and the button to analog device combo. Helpers `IsUnbound` and `UnboundLabel` sit next to `MatchColor` in `InputMapperUI.cpp`.
+- Not done: the Output pane's haptic target device combo has no badge yet. Not compiled (no SDL or Dear ImGui headers in the sandbox) and not seen on screen.
 
 ## 5. Recommended stages
 
@@ -634,7 +639,7 @@ Tasks:
 - [x] Replace the `guidMap` lookup in `HandleDeviceConnectionChange` and the one in `OutputMapper` with the match ladder, so both agree. Keep exact matching first so nothing changes for current users.
 - [x] Fix the duplicate-model overwrite (`guidMap[...] = ...` for the second pad) with a stable order and an index per entry.
 - [x] Schema: `device_match` and `portable`, reading and writing in `MappingProfileStore`, profile version, backup.
-- [x] Device report UI and the load warning; badge on unbound rows.
+- [x] Device report UI and the load warning. Badge on unbound rows: coded, see 4x.
 - [x] `Re-point device` action covering all six places that store a `device_guid`; undo entry through the existing undo and redo.
 - [x] Export and import with file dialog, make-portable option, name clash handling. Import and export carry the whole profile (feedback 19).
 - [x] Re-point preview shows a live Value per binding, resizable columns, scrolls only on overflow (feedback 21, marsmaantje), see 4w.

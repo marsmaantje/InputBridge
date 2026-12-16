@@ -220,6 +220,14 @@ ImVec4 MatchColor(MatchLevel level) {
     }
 }
 
+// A binding that remembers a device which is not connected (stage 9 badge on unbound rows).
+// The device combo shows "Not found: <saved label>" in red instead of a plain "None".
+bool IsUnbound(const std::string& guid, SDL_JoystickID instance) { return !guid.empty() && instance == 0; }
+std::string UnboundLabel(const std::string& guid) { return "Not found: " + DeviceLabel(ParseDeviceGuid(guid)); }
+constexpr const char* kUnboundTip =
+    "The device this binding was made with is not connected, so it does nothing.\n"
+    "Plug it in, or use Re-point in 'Devices in this profile' to move it to another device.";
+
 std::string HatDirections(int mask) {
     std::string out;
     if (mask & SDL_HAT_UP) out += " Up";
@@ -837,7 +845,12 @@ void InputMapperUI::DrawAxisCombo(const std::string& id, InputSource& src, const
 
     ImGui::SetNextItemWidth(std::max(1.0f, colW - sp - (showBind ? bindW + sp : 0.f)));
 
-    if (ImGui::BeginCombo(comboId, preview.c_str())) {
+    const bool unbound = IsUnbound(src.deviceGuid, src.instance_id) && hasSrc;
+    if (unbound) preview = UnboundLabel(src.deviceGuid);
+    if (unbound) ImGui::PushStyleColor(ImGuiCol_Text, MatchColor(MatchLevel::None));
+    const bool comboOpen = ImGui::BeginCombo(comboId, preview.c_str());
+    if (unbound) { ImGui::PopStyleColor(); ImGui::SetItemTooltip("%s", kUnboundTip); }
+    if (comboOpen) {
         if (ImGui::Selectable("None", !hasSrc)) {
             src = {};
             changed = true;
@@ -1452,8 +1465,13 @@ void InputMapperUI::DrawDigitalOutputSection(MappingProfile& profile, const Prot
             std::string dname = "None";
             for (const auto& d : m_DeviceManager.GetDevices())
                 if (d.instance_id == dm.instance_id) { dname = d.name; break; }
+            const bool ddUnbound = IsUnbound(dm.device_guid, dm.instance_id);
+            if (ddUnbound) dname = UnboundLabel(dm.device_guid);
             ImGui::SetNextItemWidth(-FLT_MIN);
-            if (ImGui::BeginCombo("##dd", dname.c_str())) {
+            if (ddUnbound) ImGui::PushStyleColor(ImGuiCol_Text, MatchColor(MatchLevel::None));
+            const bool ddOpen = ImGui::BeginCombo("##dd", dname.c_str());
+            if (ddUnbound) { ImGui::PopStyleColor(); ImGui::SetItemTooltip("%s", kUnboundTip); }
+            if (ddOpen) {
                 if (ImGui::Selectable("None", dm.instance_id == 0)) {
                     dm.device_guid = "";
                     dm.instance_id = 0;
@@ -1556,8 +1574,13 @@ void InputMapperUI::DrawButtonToAnalogSection(MappingProfile& profile, const Pro
             std::string dname = "None";
             for (const auto& d : m_DeviceManager.GetDevices())
                 if (d.instance_id == bm.instance_id) { dname = d.name; break; }
+            const bool bdUnbound = IsUnbound(bm.device_guid, bm.instance_id);
+            if (bdUnbound) dname = UnboundLabel(bm.device_guid);
             ImGui::SetNextItemWidth(-FLT_MIN);
-            if (ImGui::BeginCombo("##bd", dname.c_str())) {
+            if (bdUnbound) ImGui::PushStyleColor(ImGuiCol_Text, MatchColor(MatchLevel::None));
+            const bool bdOpen = ImGui::BeginCombo("##bd", dname.c_str());
+            if (bdUnbound) { ImGui::PopStyleColor(); ImGui::SetItemTooltip("%s", kUnboundTip); }
+            if (bdOpen) {
                 if (ImGui::Selectable("None", bm.instance_id == 0)) {
                     bm.device_guid = "";
                     bm.instance_id = 0;
