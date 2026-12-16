@@ -476,6 +476,28 @@ void Application::HandleTrayRequests()
         else
             HideToTray();
         break;
+    case TrayIcon::Request::ToggleOsc: {
+        // Same steps as the Start and Stop buttons on the Network page.
+        auto& osc = OSCServer::GetInstance();
+        if (osc.IsRunning()) {
+            osc.Stop();
+        } else {
+            osc.WaitStopped();
+            const std::string host = osc.GetSendHost();
+            osc.Start(host, osc.GetSendPort(), osc.GetReceivePort());
+        }
+        InputMapper::GetInstance().SaveCurrentProfile();
+        m_lastTrayStatus = 0; // refresh the menu this frame
+        break;
+    }
+    case TrayIcon::Request::ToggleWebSocket: {
+        auto& ws = WebSocketServer::GetInstance();
+        if (ws.IsRunning()) ws.Stop();
+        else ws.Start(ws.GetPort());
+        InputMapper::GetInstance().SaveCurrentProfile();
+        m_lastTrayStatus = 0;
+        break;
+    }
     case TrayIcon::Request::Quit:
         m_running = false;
         break;
@@ -614,6 +636,7 @@ void Application::UpdateLogic(Uint64 frame_start_time)
         m_lastTrayStatus = frame_start_time;
         auto& osc = OSCServer::GetInstance();
         auto& ws  = WebSocketServer::GetInstance();
+        m_tray.SetServers(osc.IsRunning(), ws.IsRunning());
         m_tray.SetStatus(TrayPolicy::StatusText(
             osc.IsRunning(), ws.IsRunning(),
             (osc.IsRunning() && osc.HasClients()) || (ws.IsRunning() && ws.GetClientCount() > 0)));

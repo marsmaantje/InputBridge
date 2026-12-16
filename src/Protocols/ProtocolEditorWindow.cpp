@@ -700,10 +700,10 @@ void ProtocolEditorWindow::DrawContent() {
     // -- History --------------------------------------------------------------
     ObserveHistory();
     const bool busy = ImGui::IsAnyItemActive(); // a text box keeps Ctrl+Z
-    if (!busy && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z))
+    if (!busy && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal))
         StepHistory(false);
-    if (!busy && (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y) ||
-                  ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z)))
+    if (!busy && (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, ImGuiInputFlags_RouteGlobal) ||
+                  ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal)))
         StepHistory(true);
 
     // Handle drag-and-drop of .json files onto the window

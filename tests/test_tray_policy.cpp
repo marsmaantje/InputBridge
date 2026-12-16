@@ -47,7 +47,7 @@ TEST(TrayPolicy, NoTrayNeverHides) {
 }
 
 TEST(TrayPolicy, StatusText) {
-    EXPECT_EQ(StatusText(false, false, false), "OSC off, WebSocket off");
-    EXPECT_EQ(StatusText(true, false, false), "OSC on, WebSocket off, no client");
-    EXPECT_EQ(StatusText(true, true, true), "OSC on, WebSocket on, client connected");
+    EXPECT_EQ(StatusText(false, false, false), "Servers off");
+    EXPECT_EQ(StatusText(true, false, false), "No client");
+    EXPECT_EQ(StatusText(true, true, true), "Client connected");
 }

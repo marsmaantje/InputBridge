@@ -45,12 +45,8 @@ inline Action Decide(const Options& options, Event event, bool windowHidden = fa
 
 // The disabled status line of the tray menu.
 inline std::string StatusText(bool oscRunning, bool webSocketRunning, bool clientConnected) {
-    std::string text = "OSC ";
-    text += oscRunning ? "on" : "off";
-    text += ", WebSocket ";
-    text += webSocketRunning ? "on" : "off";
-    if (oscRunning || webSocketRunning) text += clientConnected ? ", client connected" : ", no client";
-    return text;
+    if (!oscRunning && !webSocketRunning) return "Servers off";
+    return clientConnected ? "Client connected" : "No client";
 }
 
 } // namespace TrayPolicy

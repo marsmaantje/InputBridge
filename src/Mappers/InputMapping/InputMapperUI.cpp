@@ -587,9 +587,9 @@ void InputMapperUI::DrawUndoControls() {
     if (!profile) return;
 
     // A held widget (a text box above all) keeps Ctrl+Z for itself.
-    bool undo = !busy && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z);
-    bool redo = !busy && (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y) ||
-                          ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z));
+    bool undo = !busy && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal);
+    bool redo = !busy && (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, ImGuiInputFlags_RouteGlobal) ||
+                          ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal));
     const char* mod = ImGui::GetIO().ConfigMacOSXBehaviors ? "Cmd" : "Ctrl";
 
     ImGui::BeginDisabled(!m_History.CanUndo());

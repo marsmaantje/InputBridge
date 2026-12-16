@@ -382,6 +382,12 @@ Stage 7 is split: 7a is the profile panes, 7b the protocol editor.
 - Not compiled with SDL and Dear ImGui, and not seen on screen.
 - Still without undo: creating, renaming, deleting and importing profiles (each clears the history), server host, port and enable settings, application settings, templates, presets and backups.
 
+### 4z. Shortcut routing and tray server switches (16 December 2026)
+
+- Undo and redo shortcuts use `ImGuiInputFlags_RouteGlobal`, so they no longer need keyboard focus inside the page.
+- The tray menu has separate `OSC server` and `WebSocket server` checkboxes that start and stop them; the status line shows the client state only.
+- Not compiled with SDL and Dear ImGui, and not tried on a desktop.
+
 ## 5. Recommended stages
 
 ### Stage 1: weight entry, page layout and inverted ranges (S to M)

@@ -5,11 +5,11 @@
 #include <atomic>
 #include <string>
 
-/// The system tray icon and its menu (Show/Hide, a status line, Quit).
+/// The system tray icon and its menu (Show/Hide, OSC and WebSocket switches, a status line, Quit).
 /// Menu clicks only record a request; Application reads it once per frame.
 class TrayIcon {
   public:
-    enum class Request { None, ShowHide, Quit };
+    enum class Request { None, ShowHide, ToggleOsc, ToggleWebSocket, Quit };
 
     TrayIcon() = default;
     ~TrayIcon() { Destroy(); }
@@ -26,15 +26,20 @@ class TrayIcon {
     Request TakeRequest() { return static_cast<Request>(m_request.exchange(static_cast<int>(Request::None))); }
     void SetWindowHidden(bool hidden); // Show or Hide in the first entry
     void SetStatus(const std::string& text);
+    void SetServers(bool oscRunning, bool webSocketRunning); // the two check marks
 
   private:
     static void SDLCALL OnShowHide(void* userdata, SDL_TrayEntry*);
+    static void SDLCALL OnToggleOsc(void* userdata, SDL_TrayEntry*);
+    static void SDLCALL OnToggleWebSocket(void* userdata, SDL_TrayEntry*);
     static void SDLCALL OnQuit(void* userdata, SDL_TrayEntry*);
 
     SDL_Tray*      m_tray = nullptr;
     SDL_Surface*   m_icon = nullptr; // kept alive as long as the tray
     SDL_TrayEntry* m_showHide = nullptr;
     SDL_TrayEntry* m_status = nullptr;
+    SDL_TrayEntry* m_osc = nullptr;
+    SDL_TrayEntry* m_webSocket = nullptr;
     std::string    m_statusText;
     // SDL may keep the label pointer instead of copying it, so a label must stay
     // valid until the next one replaces it: two buffers, written alternately.
