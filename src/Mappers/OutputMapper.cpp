@@ -156,9 +156,19 @@ void OutputMapper::DrawContentOnly() {
                  if (it != devices.end()) currentDeviceName = it->name;
             }
 
+            const bool unbound = target.instance_id == 0 && !target.device_guid.empty();
+            if (unbound)
+                currentDeviceName = "Not found: " + InputMapping::DeviceLabel(InputMapping::ParseDeviceGuid(target.device_guid));
+
             ImGui::SetNextItemWidth(-FLT_MIN);
-            if (ImGui::BeginCombo("##Device", currentDeviceName.c_str())) {
-                if (ImGui::Selectable("None", target.instance_id == 0)) {
+            if (unbound) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+            const bool deviceOpen = ImGui::BeginCombo("##Device", currentDeviceName.c_str());
+            if (unbound) {
+                ImGui::PopStyleColor();
+                ImGui::SetItemTooltip("This target's device is not connected. Plug it in or pick another.");
+            }
+            if (deviceOpen) {
+                if (ImGui::Selectable("None", target.instance_id == 0 && !unbound)) {
                     target.device_guid = "";
                     target.instance_id = 0;
                     CloseHapticDevice(target);

@@ -146,6 +146,7 @@ bool InputMapperUI::DrawProtocolDefinitionCombo(const char* label, std::string& 
         if (ImGui::Selectable("None", currentId.empty())) {
             currentId = "";
             changed = true;
+            m_Store.UpdateActiveProtocols(); // or the next save reads the old id back
         }
         for (const auto& def : ProtocolRegistry::GetInstance().GetDefinitions()) {
             if (def.transport != transport || def.direction != dir) continue;

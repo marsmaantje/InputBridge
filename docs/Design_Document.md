@@ -374,6 +374,14 @@ Stage 7 is split: 7a is the profile panes, 7b the protocol editor.
 - A binding whose saved device is not connected showed a plain `None` in its device combo, the same as a binding that was never set. The device combo now shows `Not found: <saved label>` (for example `Not found: PS5 controller`) in red, with a tooltip that says the binding does nothing until the device is plugged in or re-pointed. Covered: the axis source combo (`DrawAxisCombo`, used by the analog output, analog to digital and channel mix rows), the digital output device combo and the button to analog device combo. Helpers `IsUnbound` and `UnboundLabel` sit next to `MatchColor` in `InputMapperUI.cpp`.
 - Not done: the Output pane's haptic target device combo has no badge yet. Not compiled (no SDL or Dear ImGui headers in the sandbox) and not seen on screen.
 
+### 4y. Undo gaps and haptic target badge (16 December 2026)
+
+- Protocol selection (OSC and WebSocket, send and receive) is now part of the profile undo history. Undo keeps the live hosts, ports and switches.
+- Fixed: choosing `None` as a protocol did not reach the server, so a later save could restore the old one.
+- The Output pane's haptic target combo shows `Not found: <device>` for a saved device that is not connected.
+- Not compiled with SDL and Dear ImGui, and not seen on screen.
+- Still without undo: creating, renaming, deleting and importing profiles (each clears the history), server host, port and enable settings, application settings, templates, presets and backups.
+
 ## 5. Recommended stages
 
 ### Stage 1: weight entry, page layout and inverted ranges (S to M)

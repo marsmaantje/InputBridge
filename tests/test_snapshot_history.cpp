@@ -67,6 +67,8 @@ TEST(ProfileChangeLabel, NamesSectionAndSingleField) {
     EXPECT_EQ(DescribeProfileChange(before, after), "Channel mix, axis_throttle");
     EXPECT_EQ(DescribeProfileChange(R"({"mappings":{}})", R"({"mappings":{"a":1}})"), "Axis mapping, a");
     EXPECT_EQ(DescribeProfileChange("{}", R"({"mappings":{},"haptic_targets":[]})"), "Several edits");
+    EXPECT_EQ(DescribeProfileChange(R"({"osc_input_protocol_id":"a"})", R"({"osc_input_protocol_id":""})"),
+              "OSC receive protocol");
 }
 
 TEST(RegistryChangeLabel, NamesProtocolsAndFields) {

@@ -455,6 +455,10 @@ std::string MappingProfileStore::EditState(const MappingProfile& profile) const 
     SerializeChannelMixes(profile, data, /*keepEmpty=*/true);
     SerializeConstantMappings(profile, data);
     SerializeDevices(profile, data); // portable flag and device slots are edits too
+    data["osc_output_protocol_id"] = profile.oscOutputProtocolId;
+    data["osc_input_protocol_id"] = profile.oscInputProtocolId;
+    data["ws_output_protocol_id"] = profile.wsOutputProtocolId;
+    data["ws_input_protocol_id"] = profile.wsInputProtocolId;
     return data.dump();
 }
 
@@ -475,6 +479,18 @@ void MappingProfileStore::RestoreEditState(const std::string& state) {
         profile->portable                 = restored.portable;
         profile->autoMap                  = restored.autoMap;
         profile->devices                  = std::move(restored.devices);
+        if (profile->oscOutputProtocolId != restored.oscOutputProtocolId ||
+            profile->oscInputProtocolId != restored.oscInputProtocolId ||
+            profile->wsOutputProtocolId != restored.wsOutputProtocolId ||
+            profile->wsInputProtocolId != restored.wsInputProtocolId) {
+            // Keep the live hosts, ports and switches; only the protocols step back.
+            SnapshotServerSettings(*profile);
+            profile->oscOutputProtocolId = restored.oscOutputProtocolId;
+            profile->oscInputProtocolId  = restored.oscInputProtocolId;
+            profile->wsOutputProtocolId  = restored.wsOutputProtocolId;
+            profile->wsInputProtocolId   = restored.wsInputProtocolId;
+            UpdateActiveProtocols();
+        }
         HandleDeviceConnectionChange();
         OutputMapper::GetInstance().SetActiveHapticTargets(&profile->hapticTargets);
         SaveProfile(*profile);

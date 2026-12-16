@@ -25,6 +25,10 @@ inline std::string DescribeProfileChange(const std::string& before, const std::s
         {"analog_to_digital_mappings", "Analog to digital"},
         {"constant_mappings", "Constant output"},
         {"haptic_targets", "Haptic target"},
+        {"osc_output_protocol_id", "OSC send protocol"},
+        {"osc_input_protocol_id", "OSC receive protocol"},
+        {"ws_output_protocol_id", "WebSocket send protocol"},
+        {"ws_input_protocol_id", "WebSocket receive protocol"},
     };
     std::string label;
     for (const auto& [key, name] : kSections) {
