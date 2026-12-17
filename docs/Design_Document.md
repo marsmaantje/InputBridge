@@ -118,7 +118,7 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 | 8. Application icon | 4 | M | Coded with the supplied artwork (see 4s); not built on Windows, macOS, AppImage or Flatpak |
 | 8b. Minimize to tray | 20 | S to M | Coded (see 4u); not run on KDE or any desktop yet |
 | 9. Portable controller mappings | 12, 19 | M to L | Coded (see 4v, 4x); not tried on real controllers; the real-hardware check, example mappings, wiki page and a store-level export/import test are open |
-| 10. Quality gates and release | all | S | Started: README features and `CHANGELOG.md` updated; wiki pages, compatibility check, per-platform checklist and feedback replies open |
+| 10. Quality gates and release | all | S | Started: README features and `CHANGELOG.md` updated; compatibility round trip run on 18 profiles from two config sets (no controllers, no UI); wiki pages, per-platform checklist and feedback replies open |
 
 ### 4b. Stage 1 work done so far (12 December 2026)
 
