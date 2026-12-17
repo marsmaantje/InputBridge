@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <deque>
+#include <map>
 #include <string>
 #include <functional>
 
@@ -80,6 +81,11 @@ private:
  *
  * RAII-based with automatic memory management.
  * Thread-safe for single-threaded UI operations.
+ *
+ * History is kept per document (a protocol or a mapping profile). Every call
+ * below acts on the active document, so an undo can never reach a command that
+ * belongs to another document. With no document set, everything lives in one
+ * default history and the manager behaves as it always did.
  */
 class UndoRedoManager {
 public:
@@ -145,10 +151,36 @@ public:
      */
     size_t GetRedoCount() const;
 
+    /**
+     * Make `id` the active document. Its history is kept while another
+     * document is active and comes back when it is selected again. An unknown
+     * id starts with an empty history. The default document has the id "".
+     */
+    void SetActiveDocument(const std::string& id);
+
+    /**
+     * Id of the active document.
+     */
+    const std::string& GetActiveDocument() const;
+
+    /**
+     * Drop the history of a document that was replaced, reloaded or deleted.
+     * Works for the active document and for any other one.
+     */
+    void ClearDocument(const std::string& id);
+
 private:
-    std::deque<std::unique_ptr<ICommand>> m_undoStack;
-    std::deque<std::unique_ptr<ICommand>> m_redoStack;
+    struct History {
+        std::deque<std::unique_ptr<ICommand>> undo;
+        std::deque<std::unique_ptr<ICommand>> redo;
+    };
+
+    std::map<std::string, History> m_histories;
+    std::string m_activeDocument;
     size_t m_maxHistorySize;
+
+    History&       Active();
+    const History* ActiveIfAny() const;
 
     void TrimUndoStack();
 };
