@@ -32,6 +32,13 @@ FetchContent_MakeAvailable(googletest)
 
 enable_testing()
 
+# MinGW: pre-include <intrin.h> in every test target (defined below, so GoogleTest
+# above is unaffected). Avoids the __cpuid macro/function clash between GCC's
+# <cpuid.h> (nlohmann_json) and mingw-w64's <intrin.h> (SDL3).
+if(MINGW)
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include intrin.h>")
+endif()
+
 # ── Common paths ──────────────────────────────────────────────────────────────
 set(IB_SRC      "${CMAKE_SOURCE_DIR}/src")
 set(IB_JSON     "${CMAKE_SOURCE_DIR}/lib/nlohmann_json/include")

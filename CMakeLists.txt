@@ -410,6 +410,15 @@ if(APPLE)
     set_target_properties(InputBridge PROPERTIES MACOSX_BUNDLE_ICON_FILE inputbridge.icns)
 endif()
 
+# MinGW: GCC's <cpuid.h> (pulled in by nlohmann_json) defines a 5-argument __cpuid
+# macro that breaks mingw-w64's <intrin.h> (pulled in by SDL3) when it comes later.
+# Pre-including <intrin.h> declares the function first. Applied to our own
+# target only, so the vendored libraries under lib/ stay untouched.
+if(MINGW)
+    target_compile_options(InputBridge PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include intrin.h>")
+endif()
+
 # Add compile definitions to InputBridge
 target_compile_definitions(InputBridge PRIVATE
     INPUTBRIDGE_VERSION="${PROJECT_VERSION}${INPUTBRIDGE_VERSION_SUFFIX}"
@@ -581,7 +590,7 @@ else()
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/RemoveFontMapFiles.cmake"
         COMMENT "Removing font map files from build output directory"
     )
-    
+
     # Install the fonts/ folder alongside the binary.
     install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/fonts"
         DESTINATION bin
