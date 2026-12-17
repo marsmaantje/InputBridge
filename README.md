@@ -97,7 +97,7 @@ Supported types: `gamepad` (rumble, dualsense_trigger), `steering_wheel` / `flig
 
 ## Sharing a Mapping
 
-A mapping profile is one `.json` file. On the **Input** page, **Export...** writes the whole profile (every mapping, channel mix, constant, haptic target and server setting) and **Import...** adds one from a file. **Make portable** (on by default when exporting) marks the copy portable and leaves out what belongs to one PC: the Wii Remote hash in a device ID and the OSC host.
+A mapping profile is one `.json` file. On the **Profiles** page, **Export...** writes the whole profile (every mapping, channel mix, constant, haptic target and server setting) and **Import...** adds one from a file. **Make portable** (on by default when exporting) marks the copy portable and leaves out what belongs to one PC: the Wii Remote hash in a device ID and the OSC host.
 
 A binding stores the ID of the device it was made with. A portable profile can also use another device of the same model (a PS4 pad over USB or Bluetooth, on any PC), or, as a last step, of the same family (PS4, PS5, Xbox, Switch). Profiles made before this feature are not portable and only find the exact device. On the **Profiles** page, **Auto-map to compatible devices** turns the same fallback on for one profile without exporting it (off by default). **Re-point...** shows a preview first: every binding that would move, the input it reads on the new device, and any input the new device does not have.
 
