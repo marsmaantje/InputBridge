@@ -394,6 +394,21 @@ Stage 7 is split: 7a is the profile panes, 7b the protocol editor.
 - The Profiles page has the Undo and Redo buttons and shortcuts, so `Auto-map` can be undone there.
 - Built on Linux. Undo and redo tried on screen under Xvfb without controllers; the tray menu not seen.
 
+### 4ab. Local MinGW build: `__cpuid` clash (17 December 2026)
+
+- Found on a local Debug build with MSYS2 UCRT64 (GCC 16.1) from VS Code. Translation units that include nlohmann_json before SDL fail (`test_protocol_data`, `OSCProtocol.cpp`, `WebSocketProtocol.cpp`, `ProtocolEditorWindow.cpp`): GCC's `<cpuid.h>` defines a 5-argument `__cpuid` macro, which then breaks the 2-argument function declared by mingw-w64's `<intrin.h>` that `SDL_assert.h` pulls in. Linux, MSVC and the CI Windows jobs (which use MSVC through `ilammy/msvc-dev-cmd`) are not affected.
+- Fix, without touching `lib/`: under `if(MINGW)`, `-include intrin.h` is added for C++ files of the `InputBridge` target (`CMakeLists.txt`) and of every test target (`tests/CMakeLists.txt`, set after GoogleTest so it is not affected). `<intrin.h>` is then always read first; its include guard stops it being read again after the macro exists.
+- Not built with MinGW in the sandbox (no `lib/` folder and no MinGW there). First thing to check: delete the CMake cache, reconfigure and rebuild locally. If the error remains in a vendored library's own sources, it needs a separate fix.
+
+### 4ac. Resonite gamepad mappings from 0.9.0 (17 December 2026)
+
+- Source: `InputBridge_SnubbleJr_Mappings.zip` (six 0.9.0 profiles, the protocol `6144e2a87b5bac50` and a user `input_fields.json` with 34 custom gamepad fields). The profile keys (`mappings`, `button_mappings`, `osc_output_*`) are unchanged in 0.14.0, so the profiles load as they are; what changed is the protocol file and the catalog.
+- Protocol: `protocols/definitions/6144e2a87b5bac50.json` (same id, so the profiles still resolve) and `protocols/templates/Resonite_OSC_Gamepad.json`. `direction` is now `send`. The `button_0` to `button_21` and `axis_0` to `axis_9` fields were only in the user's old catalog, so their label, category and type are written inline in the protocol (as the Steam Link definition does) and the app needs no catalog edit. OSC paths are unchanged.
+- Mappings in `mappings/`: `Resonite OSC Gamepad - Xbox`, `- Steam Controller`, `- HID Guitar`, `- Legacy Guitar`. Each is written like a `Make portable` export: `profile_version` 3, `portable` true and a `device_match` entry per GUID (vendor and product id from the GUID, label from the profile name). Axis entries gain explicit `range_min` and `range_max` (-1 and 1, the defaults). Bindings, axis and button numbers, deadzones and inversions are unchanged. Checked by script: every target id resolves in the protocol.
+- Not shipped: the 0.9.0 files `PS4` and `Modern Guitar` are byte for byte copies of `HID Guitar` (same GUIDs, vendor 0x1209 product 0x2882, and an internal name of `HID Guitar`), so `PS4` is not a PS4 mapping. A real PS4 and Modern guitar mapping needs the maker's pad; this closes only the Xbox half of the stage 9 example task.
+- `HID Guitar` lists two GUIDs with the same vendor and product (they differ in the name checksum). With `portable` both resolve to the one connected guitar.
+- Not run in the app or compiled: the files were produced and checked with a script. First check: import a mapping, confirm the device report, and watch `Resonite OSC Gamepad` appear under Protocols and in the template list.
+
 ## 5. Recommended stages
 
 ### Stage 1: weight entry, page layout and inverted ranges (S to M)
@@ -650,7 +665,7 @@ UI and workflow:
 - A visible warning on profile load when something is not found, instead of silence. Also a badge on the unbound rows.
 - `Re-point device`: choose a saved device and a connected device, and every entry of the profile that refers to the first now refers to the second (all the places that have a `device_guid`: sources, haptic targets, button, digital, analog-to-digital and channel mix sources).
 - `Export profile` and `Import profile` buttons with a file dialog. Export writes the whole profile (every mapping list, channel mix, constant, haptic target and server setting) with a "make portable" option: writes `device_match` and `portable`, drops machine-specific data (Wii Remote GUID hashes, and optionally host and port, to be decided in question 11), and normalises the file name to the profile name. Import copies the file into the mappings folder, resolves a name clash by asking, and runs the device report.
-- Shared mappings ship in `mappings/` as examples (a Resonite PS4 one and a Resonite Xbox one) once this works.
+- Shared mappings ship in `mappings/` as examples (a Resonite PS4 one and a Resonite Xbox one) once this works. Xbox, Steam Controller and two guitar mappings are in (see 4ac); PS4 is still open.
 
 Tasks:
 

@@ -11,6 +11,7 @@
 - Input display styles (Icon, Mapping name, SDL name) with tooltips.
 - Application icon.
 - Close to tray and Start minimized, with tray switches for the OSC and WebSocket servers.
+- `Resonite OSC Gamepad` protocol and template, and four portable example mappings for it (Xbox, Steam Controller, HID guitar, Legacy guitar), converted from 0.9.0.
 
 ### Fixed
 - Choosing `None` as a protocol now reaches the server, so a later save no longer restores the old one.
