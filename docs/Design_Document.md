@@ -388,6 +388,12 @@ Stage 7 is split: 7a is the profile panes, 7b the protocol editor.
 - The tray menu has separate `OSC server` and `WebSocket server` checkboxes that start and stop them; the status line shows the client state only.
 - Not compiled with SDL and Dear ImGui, and not tried on a desktop.
 
+### 4aa. Tray symbols and undo on the Profiles page (16 December 2026)
+
+- Tray entries start with a symbol; SDL tray entries take no separate icon.
+- The Profiles page has the Undo and Redo buttons and shortcuts, so `Auto-map` can be undone there.
+- Built on Linux. Undo and redo tried on screen under Xvfb without controllers; the tray menu not seen.
+
 ## 5. Recommended stages
 
 ### Stage 1: weight entry, page layout and inverted ranges (S to M)

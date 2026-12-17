@@ -639,6 +639,7 @@ void InputMapperUI::DrawProfileSelector() {
 void InputMapperUI::DrawProfileManagement() {
     ImGui::Text("Mapping Profiles");
     ImGui::Separator();
+    DrawUndoControls();
 
     auto& profiles = m_Store.Profiles();
     const int selectedIndex = m_Store.SelectedIndex();
