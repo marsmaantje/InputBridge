@@ -2,7 +2,9 @@
 
 namespace {
 // SDL's tray entries take a label only, so the icons are symbols in the text.
-// The two server entries are real checkboxes, so their label carries no symbol.
+// The two server entries show their state with a box glyph (see TrayIcon.h).
+constexpr const char* kBoxOn  = "\xE2\x98\x91  "; // U+2611
+constexpr const char* kBoxOff = "\xE2\x98\x90  "; // U+2610
 constexpr const char* kShowLabel      = "\xF0\x9F\x91\x81  Show InputBridge";
 constexpr const char* kHideLabel      = "\xF0\x9F\x91\x81  Hide InputBridge";
 constexpr const char* kOscLabel       = "OSC server";
@@ -30,8 +32,11 @@ bool TrayIcon::Create(const unsigned char* rgba, int size, const char* tooltip) 
 
     m_showHide = SDL_InsertTrayEntryAt(menu, -1, m_hidden ? kShowLabel : kHideLabel,
                                        SDL_TRAYENTRY_BUTTON);
-    m_osc       = SDL_InsertTrayEntryAt(menu, -1, kOscLabel, SDL_TRAYENTRY_CHECKBOX);
-    m_webSocket = SDL_InsertTrayEntryAt(menu, -1, kWebSocketLabel, SDL_TRAYENTRY_CHECKBOX);
+    m_oscLabel = m_webSocketLabel = {};
+    m_oscLabel.buffer[0]       = std::string(kBoxOff) + kOscLabel;
+    m_webSocketLabel.buffer[0] = std::string(kBoxOff) + kWebSocketLabel;
+    m_osc       = SDL_InsertTrayEntryAt(menu, -1, m_oscLabel.buffer[0].c_str(), SDL_TRAYENTRY_BUTTON);
+    m_webSocket = SDL_InsertTrayEntryAt(menu, -1, m_webSocketLabel.buffer[0].c_str(), SDL_TRAYENTRY_BUTTON);
     m_labelBuffer[m_labelIndex] = kStatusPrefix + (m_statusText.empty() ? std::string("InputBridge") : m_statusText);
     m_status = SDL_InsertTrayEntryAt(menu, -1, m_labelBuffer[m_labelIndex].c_str(),
                                      SDL_TRAYENTRY_BUTTON | SDL_TRAYENTRY_DISABLED);
@@ -55,6 +60,7 @@ void TrayIcon::Destroy() {
     m_status = nullptr;
     m_osc = nullptr;
     m_webSocket = nullptr;
+    m_oscLabel = m_webSocketLabel = {};
     if (m_icon) SDL_DestroySurface(m_icon);
     m_icon = nullptr;
     m_request = static_cast<int>(Request::None);
@@ -80,11 +86,18 @@ void SDLCALL TrayIcon::OnShowHide(void* userdata, SDL_TrayEntry*) {
     static_cast<TrayIcon*>(userdata)->m_request = static_cast<int>(Request::ShowHide);
 }
 
+void TrayIcon::SetToggle(SDL_TrayEntry* entry, ToggleLabel& label, const char* text, bool on) {
+    if (!entry || label.shown == (on ? 1 : 0)) return; // only touch the menu when it changed
+    label.shown = on ? 1 : 0;
+    // Same two-buffer rule as the status line: SDL may keep the pointer.
+    label.index ^= 1;
+    label.buffer[label.index] = std::string(on ? kBoxOn : kBoxOff) + text;
+    SDL_SetTrayEntryLabel(entry, label.buffer[label.index].c_str());
+}
+
 void TrayIcon::SetServers(bool oscRunning, bool webSocketRunning) {
-    // Compare with the menu: a click flips the mark before the server reacts.
-    if (m_osc && SDL_GetTrayEntryChecked(m_osc) != oscRunning) SDL_SetTrayEntryChecked(m_osc, oscRunning);
-    if (m_webSocket && SDL_GetTrayEntryChecked(m_webSocket) != webSocketRunning)
-        SDL_SetTrayEntryChecked(m_webSocket, webSocketRunning);
+    SetToggle(m_osc, m_oscLabel, kOscLabel, oscRunning);
+    SetToggle(m_webSocket, m_webSocketLabel, kWebSocketLabel, webSocketRunning);
 }
 
 void SDLCALL TrayIcon::OnToggleOsc(void* userdata, SDL_TrayEntry*) {

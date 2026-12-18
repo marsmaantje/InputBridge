@@ -19,14 +19,25 @@ inline constexpr std::uint64_t kStartupGraceMs = 5000;
 
 inline constexpr std::size_t kMaxNameBytes = 80;
 
+// What kind of device it is, for the icon.
+enum class Kind { Gamepad, Wiimote, SpaceMouse };
+
 struct Message {
     std::string title;
     std::string body;
+    std::string icon; // freedesktop icon theme name
 };
 
-// Only with a tray icon (the notification belongs to it), and not at startup.
-inline bool ShouldNotify(bool trayExists, std::uint64_t msSinceStart) {
-    return trayExists && msSinceStart >= kStartupGraceMs;
+// Named icons from the standard icon naming specification, so every icon theme
+// has them. (The app's own icon is only in the theme once the app is installed.)
+inline const char* IconName(Kind kind) {
+    return kind == Kind::SpaceMouse ? "input-mouse" : "input-gaming";
+}
+
+// Only when the setting is on, with a tray icon (the notification belongs to
+// it), and not at startup.
+inline bool ShouldNotify(bool enabled, bool trayExists, std::uint64_t msSinceStart) {
+    return enabled && trayExists && msSinceStart >= kStartupGraceMs;
 }
 
 // Device names come from the hardware: drop control characters, trim, cut a long
@@ -47,8 +58,8 @@ inline std::string CleanName(const std::string& raw) {
     return name;
 }
 
-inline Message Describe(const std::string& deviceName) {
-    return {"InputBridge", CleanName(deviceName) + " connected"};
+inline Message Describe(const std::string& deviceName, Kind kind, bool connected) {
+    return {"InputBridge", CleanName(deviceName) + (connected ? " connected" : " disconnected"), IconName(kind)};
 }
 
 } // namespace DeviceNotification

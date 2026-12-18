@@ -10,20 +10,37 @@
 using namespace DeviceNotification;
 
 TEST(DeviceNotification, NeedsATrayIcon) {
-    EXPECT_FALSE(ShouldNotify(false, 60000));
-    EXPECT_TRUE(ShouldNotify(true, 60000));
+    EXPECT_FALSE(ShouldNotify(true, false, 60000));
+    EXPECT_TRUE(ShouldNotify(true, true, 60000));
+}
+
+TEST(DeviceNotification, SettingTurnsItOff) {
+    EXPECT_FALSE(ShouldNotify(false, true, 60000));
 }
 
 TEST(DeviceNotification, NothingDuringTheStartupGrace) {
-    EXPECT_FALSE(ShouldNotify(true, 0));
-    EXPECT_FALSE(ShouldNotify(true, kStartupGraceMs - 1));
-    EXPECT_TRUE(ShouldNotify(true, kStartupGraceMs));
+    EXPECT_FALSE(ShouldNotify(true, true, 0));
+    EXPECT_FALSE(ShouldNotify(true, true, kStartupGraceMs - 1));
+    EXPECT_TRUE(ShouldNotify(true, true, kStartupGraceMs));
 }
 
 TEST(DeviceNotification, MessageNamesTheDevice) {
-    const Message m = Describe("Xbox 360 Controller");
+    const Message m = Describe("Xbox 360 Controller", Kind::Gamepad, true);
     EXPECT_EQ(m.title, "InputBridge");
     EXPECT_EQ(m.body, "Xbox 360 Controller connected");
+}
+
+TEST(DeviceNotification, DisconnectSaysDisconnected) {
+    EXPECT_EQ(Describe("Wii Remote", Kind::Wiimote, false).body, "Wii Remote disconnected");
+}
+
+TEST(DeviceNotification, IconFitsTheDeviceKind) {
+    EXPECT_STREQ(IconName(Kind::Gamepad), "input-gaming");
+    EXPECT_STREQ(IconName(Kind::Wiimote), "input-gaming");
+    EXPECT_STREQ(IconName(Kind::SpaceMouse), "input-mouse");
+    EXPECT_EQ(Describe("SpaceNavigator", Kind::SpaceMouse, true).icon, "input-mouse");
+    // The same icon for connect and disconnect, the text tells them apart.
+    EXPECT_EQ(Describe("Pad", Kind::Gamepad, false).icon, Describe("Pad", Kind::Gamepad, true).icon);
 }
 
 TEST(DeviceNotification, NameIsCleaned) {

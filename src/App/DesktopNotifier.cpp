@@ -42,7 +42,7 @@ bool Run(const std::vector<std::string>& args) {
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
-void Deliver(const std::string& title, const std::string& body) {
+void Deliver(const std::string& title, const std::string& body, const std::string& icon) {
     // Notify(app_name, replaces_id, icon, summary, body, actions, hints, timeout_ms)
     // Every argument is typed (`@u`, `@as`, ...): without a type gdbus guesses from
     // the text when it cannot introspect the service, and reads "[]" as a string.
@@ -50,24 +50,24 @@ void Deliver(const std::string& title, const std::string& body) {
                             "--dest", "org.freedesktop.Notifications",
                             "--object-path", "/org/freedesktop/Notifications",
                             "--method", "org.freedesktop.Notifications.Notify",
-                            "@s 'InputBridge'", "@u 0", "@s 'org.inputbridge.InputBridge'",
+                            "@s 'InputBridge'", "@u 0", "@s " + DesktopNotifier::QuoteGVariantString(icon),
                             "@s " + DesktopNotifier::QuoteGVariantString(title),
                             "@s " + DesktopNotifier::QuoteGVariantString(body),
                             "@as []", "@a{sv} {}", "@i 5000"}) ||
-                       Run({"notify-send", "--app-name=InputBridge", "--icon=org.inputbridge.InputBridge",
+                       Run({"notify-send", "--app-name=InputBridge", "--icon=" + icon,
                             "--expire-time=5000", "--", title, body});
     if (!shown) LOG_WARN(kTag, "No notification was shown: neither gdbus nor notify-send worked");
 }
 } // namespace
 
-bool DesktopNotifier::Send(const std::string& title, const std::string& body) {
+bool DesktopNotifier::Send(const std::string& title, const std::string& body, const std::string& icon) {
     // The helper may take a moment (D-Bus activation): never wait for it in the frame loop.
-    std::thread([title, body] { Deliver(title, body); }).detach();
+    std::thread([title, body, icon] { Deliver(title, body, icon); }).detach();
     return true;
 }
 
 #else
 
-bool DesktopNotifier::Send(const std::string&, const std::string&) { return false; }
+bool DesktopNotifier::Send(const std::string&, const std::string&, const std::string&) { return false; }
 
 #endif

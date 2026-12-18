@@ -10,6 +10,7 @@
 struct TraySettings {
     bool&              closeToTray;
     bool&              startMinimized;
+    bool&              notifyDevices;    // desktop notification when a device connects or disconnects
     const std::string& error;            // empty unless the tray could not be created
     std::function<void()> changed;       // call after a toggle; creates or removes the tray
 };

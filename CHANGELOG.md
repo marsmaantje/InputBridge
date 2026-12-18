@@ -11,11 +11,11 @@
 - Input display styles (Icon, Mapping name, SDL name) with tooltips.
 - Application icon.
 - Close to tray and Start minimized, with tray switches for the OSC and WebSocket servers.
-- Tray notification when a compatible device connects (Linux only for now).
+- Tray notification when a compatible device connects or disconnects, with a Settings toggle (Linux only for now).
 - `Resonite OSC Gamepad` protocol and template, and four portable example mappings for it (Xbox, Steam Controller, HID guitar, Legacy guitar), converted from 0.9.0.
 
 ### Changed
-- The tray's OSC and WebSocket entries are plain checkboxes, without the extra symbol.
+- The tray's OSC and WebSocket entries are checkbox glyphs (☑ ☐) that line up with the other entries.
 
 ### Fixed
 - Choosing `None` as a protocol now reaches the server, so a later save no longer restores the old one.

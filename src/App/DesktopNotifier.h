@@ -12,9 +12,9 @@
 /// Windows and macOS: not written yet, Send() returns false there.
 class DesktopNotifier {
   public:
-    /// Returns at once. False when this platform has no backend; true means the
+    /// `icon` is an icon theme name. Returns at once. False when this platform has no backend; true means the
     /// request was handed to the backend, not that the desktop showed it.
-    static bool Send(const std::string& title, const std::string& body);
+    static bool Send(const std::string& title, const std::string& body, const std::string& icon);
 
     /// `text` as a GVariant string literal ('...' with \ and ' escaped), for gdbus.
     static std::string QuoteGVariantString(const std::string& text) {

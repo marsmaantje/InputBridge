@@ -81,6 +81,7 @@ private:
     TrayIcon    m_tray;
     bool        m_closeToTray    = false;
     bool        m_startMinimized = false;
+    bool        m_notifyDevices  = true; // preference NotifyDeviceChanges
     bool        m_windowHidden   = false;
     std::string m_trayError;       // shown in Settings when the tray cannot be created
     Uint64      m_lastTrayStatus = 0;

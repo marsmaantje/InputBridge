@@ -387,12 +387,13 @@ bool Application::Init()
     MigrateUserData();
     m_prefs.Load();
     DeviceManager::GetInstance().SetSpaceMouseEnabled(m_prefs.GetBool("SpaceMouseSupport", true));
-    // A notification from the tray for a device that connects later (see DeviceNotification.h).
-    DeviceManager::GetInstance().SetDeviceConnectedCallback([this](const std::string& name) {
-        if (!DeviceNotification::ShouldNotify(m_tray.Exists(), SDL_GetTicks())) return;
-        const auto message = DeviceNotification::Describe(name);
-        DesktopNotifier::Send(message.title, message.body);
-    });
+    // A notification for a device that connects or disconnects later (see DeviceNotification.h).
+    DeviceManager::GetInstance().SetDeviceChangedCallback(
+        [this](const std::string& name, DeviceNotification::Kind kind, bool connected) {
+            if (!DeviceNotification::ShouldNotify(m_notifyDevices, m_tray.Exists(), SDL_GetTicks())) return;
+            const auto message = DeviceNotification::Describe(name, kind, connected);
+            DesktopNotifier::Send(message.title, message.body, message.icon);
+        });
     InitialDeviceScan();
     RestorePreferences();
 
@@ -402,6 +403,7 @@ bool Application::Init()
     // Tray: create the icon if a setting needs it, then show or hide the window.
     m_closeToTray    = m_prefs.GetBool("CloseToTray", false);
     m_startMinimized = m_prefs.GetBool("StartMinimized", false);
+    m_notifyDevices  = m_prefs.GetBool("NotifyDeviceChanges", true);
     ApplyTrayOptions();
     if (TrayPolicy::Decide(TrayOptions(), TrayPolicy::Event::Start) == TrayPolicy::Action::HideWindow) {
         m_windowHidden = true;
@@ -725,7 +727,7 @@ void Application::RenderFrame(Uint64 frame_start_time)
         m_running,
         m_showNamedInputs,
         m_showSliderEditButtons,
-        {m_closeToTray, m_startMinimized, m_trayError, [this] { ApplyTrayOptions(); }}
+        {m_closeToTray, m_startMinimized, m_notifyDevices, m_trayError, [this] { ApplyTrayOptions(); }}
     };
     DrawSidebarLayout(ctx);
 
@@ -778,7 +780,7 @@ void Application::Run()
 
 void Application::Shutdown()
 {
-    DeviceManager::GetInstance().SetDeviceConnectedCallback(nullptr); // it captures `this`
+    DeviceManager::GetInstance().SetDeviceChangedCallback(nullptr); // it captures `this`
     m_tray.Destroy(); // before SDL_Quit
     // -- Release all protocol instances first ----------------------------------
     // ProtocolManager is a static singleton constructed before OSCServer, so it

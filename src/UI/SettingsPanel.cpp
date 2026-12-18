@@ -370,6 +370,15 @@ void DrawSettingsContent(float&              user_ui_scale,
     }
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Start with the window hidden in the system tray.");
+    if (ImGui::Checkbox("Notify when devices connect or disconnect", &tray.notifyDevices)) {
+        prefs.SetBool("NotifyDeviceChanges", tray.notifyDevices);
+        prefs.Save();
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(
+            "Shows a desktop notification when a controller, Wii Remote or 3Dconnexion device\n"
+            "connects or disconnects. Only while the tray icon exists (Close to tray or\n"
+            "Start minimized is on). Linux only for now.");
     if (!tray.error.empty())
         ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", tray.error.c_str());
     ImGui::Separator();
