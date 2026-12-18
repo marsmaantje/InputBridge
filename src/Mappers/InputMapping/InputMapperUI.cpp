@@ -762,6 +762,28 @@ void SameLineIfFits(float need) {
         ImGui::SameLine();
 }
 
+// Starts a table that keeps at least `minWidth` pixels. In a pane narrower than
+// that the table scrolls sideways, so its columns are not crushed until the
+// Device column and the Bind and Delete buttons are unreadable.
+bool BeginTableMinWidth(const char* id, int columns, ImGuiTableFlags flags, float minWidth, bool& scrolled) {
+    scrolled = ImGui::GetContentRegionAvail().x < minWidth;
+    if (scrolled) {
+        // A child as wide as the table needs, with its own horizontal scrollbar. Its height follows the
+        // table, so the rows stay in the page's normal vertical scroll.
+        ImGui::SetNextWindowContentSize(ImVec2(minWidth, 0.f));
+        ImGui::BeginChild((std::string("##mw_") + id).c_str(), ImVec2(0.f, 0.f), ImGuiChildFlags_AutoResizeY,
+                          ImGuiWindowFlags_HorizontalScrollbar);
+    }
+    const bool open = ImGui::BeginTable(id, columns, flags);
+    if (!open && scrolled) ImGui::EndChild();
+    return open;
+}
+
+void EndTableMinWidth(bool scrolled) {
+    ImGui::EndTable();
+    if (scrolled) ImGui::EndChild();
+}
+
 std::pair<float, float> GetOutputRangeBounds(const InputSource& src) {
     return InputMapping::OutputRangeBounds(src.outputRange, src.customRangeMin, src.customRangeMax);
 }
@@ -1296,10 +1318,13 @@ void InputMapperUI::DrawConstantOutputSection(MappingProfile& profile, const Pro
 
     int toDelete = -1;
     if (ImGui::BeginTable("t_constants", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable)) {
-        ImGui::TableSetupColumn("Field", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, 190.f);
-        ImGui::TableSetupColumn("System", ImGuiTableColumnFlags_WidthFixed, 55.f);
-        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
+        // Fixed columns scale with the font, so the System header is never cut off and
+        // the Field column keeps most of the width in a narrow window.
+        const float fontH = ImGui::GetFontSize();
+        ImGui::TableSetupColumn("Field", ImGuiTableColumnFlags_WidthStretch, 4.f);
+        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthFixed, fontH * 6.5f);
+        ImGui::TableSetupColumn("System", ImGuiTableColumnFlags_WidthFixed, fontH * 3.6f);
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 2.2f);
         ImGui::TableHeadersRow();
 
         for (int i = 0; i < (int)profile.constantMappings.size(); ++i) {
@@ -1449,12 +1474,15 @@ void InputMapperUI::DrawDigitalOutputSection(MappingProfile& profile, const Prot
     }
 
     int toDelete = -1;
-    if (ImGui::BeginTable("t_digital", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable)) {
-        ImGui::TableSetupColumn("Device", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Input", ImGuiTableColumnFlags_WidthFixed, 90.f);
-        ImGui::TableSetupColumn("Digital Field", ImGuiTableColumnFlags_WidthFixed, 150.f);
-        ImGui::TableSetupColumn("Mode", ImGuiTableColumnFlags_WidthFixed, 90.f);
-        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
+    const float fontH = ImGui::GetFontSize();
+    bool tblScrolled = false;
+    if (BeginTableMinWidth("t_digital", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable,
+                           fontH * 32.f, tblScrolled)) {
+        ImGui::TableSetupColumn("Device", ImGuiTableColumnFlags_WidthStretch, 3.f);
+        ImGui::TableSetupColumn("Input", ImGuiTableColumnFlags_WidthFixed, fontH * 4.5f);
+        ImGui::TableSetupColumn("Digital Field", ImGuiTableColumnFlags_WidthFixed, fontH * 7.5f);
+        ImGui::TableSetupColumn("Mode", ImGuiTableColumnFlags_WidthFixed, fontH * 4.5f);
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 2.f);
         ImGui::TableHeadersRow();
 
         for (int i = 0; i < (int)profile.digitalMappings.size(); ++i) {
@@ -1533,7 +1561,7 @@ void InputMapperUI::DrawDigitalOutputSection(MappingProfile& profile, const Prot
             if (rc) changed = true;
             ImGui::PopID();
         }
-        ImGui::EndTable();
+        EndTableMinWidth(tblScrolled);
     }
     if (toDelete != -1) {
         profile.digitalMappings.erase(profile.digitalMappings.begin() + toDelete);
@@ -1556,14 +1584,16 @@ void InputMapperUI::DrawButtonToAnalogSection(MappingProfile& profile, const Pro
     }
 
     int bToDelete = -1;
-    if (ImGui::BeginTable("t_btn_analog", 6,
-                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable)) {
-        ImGui::TableSetupColumn("Device");
-        ImGui::TableSetupColumn("Button", ImGuiTableColumnFlags_WidthFixed, 80.f);
-        ImGui::TableSetupColumn("Target", ImGuiTableColumnFlags_WidthFixed, 150.f);
-        ImGui::TableSetupColumn("On Val", ImGuiTableColumnFlags_WidthFixed, 60.f);
-        ImGui::TableSetupColumn("Off Val", ImGuiTableColumnFlags_WidthFixed, 60.f);
-        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
+    const float fontH = ImGui::GetFontSize();
+    bool tblScrolled = false;
+    if (BeginTableMinWidth("t_btn_analog", 6, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable,
+                           fontH * 33.f, tblScrolled)) {
+        ImGui::TableSetupColumn("Device", ImGuiTableColumnFlags_WidthStretch, 3.f);
+        ImGui::TableSetupColumn("Button", ImGuiTableColumnFlags_WidthFixed, fontH * 4.f);
+        ImGui::TableSetupColumn("Target", ImGuiTableColumnFlags_WidthFixed, fontH * 7.5f);
+        ImGui::TableSetupColumn("On Val", ImGuiTableColumnFlags_WidthFixed, fontH * 3.f);
+        ImGui::TableSetupColumn("Off Val", ImGuiTableColumnFlags_WidthFixed, fontH * 3.f);
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 2.f);
         ImGui::TableHeadersRow();
 
         for (int i = 0; i < (int)profile.buttonMappings.size(); ++i) {
@@ -1653,7 +1683,7 @@ void InputMapperUI::DrawButtonToAnalogSection(MappingProfile& profile, const Pro
             if (rc) changed = true;
             ImGui::PopID();
         }
-        ImGui::EndTable();
+        EndTableMinWidth(tblScrolled);
     }
     if (bToDelete != -1) {
         profile.buttonMappings.erase(profile.buttonMappings.begin() + bToDelete);
@@ -1816,13 +1846,16 @@ void InputMapperUI::DrawAnalogToDigitalSection(MappingProfile& profile, const Pr
     }
 
     int a2dToDelete = -1;
-    if (ImGui::BeginTable("t_a2d", 6, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable)) {
-        ImGui::TableSetupColumn("Axis Source", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Digital Field", ImGuiTableColumnFlags_WidthFixed, 140.f);
-        ImGui::TableSetupColumn("Threshold", ImGuiTableColumnFlags_WidthFixed, 160.f);
-        ImGui::TableSetupColumn("Inv", ImGuiTableColumnFlags_WidthFixed, 30.f);
-        ImGui::TableSetupColumn("Mode", ImGuiTableColumnFlags_WidthFixed, 100.f);
-        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
+    const float fontH = ImGui::GetFontSize();
+    bool tblScrolled = false;
+    if (BeginTableMinWidth("t_a2d", 6, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable,
+                           fontH * 37.f, tblScrolled)) {
+        ImGui::TableSetupColumn("Axis Source", ImGuiTableColumnFlags_WidthStretch, 3.f);
+        ImGui::TableSetupColumn("Digital Field", ImGuiTableColumnFlags_WidthFixed, fontH * 7.f);
+        ImGui::TableSetupColumn("Threshold", ImGuiTableColumnFlags_WidthFixed, fontH * 8.f);
+        ImGui::TableSetupColumn("Inv", ImGuiTableColumnFlags_WidthFixed, fontH * 1.8f);
+        ImGui::TableSetupColumn("Mode", ImGuiTableColumnFlags_WidthFixed, fontH * 5.f);
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 2.f);
         ImGui::TableHeadersRow();
 
         for (int i = 0; i < (int)profile.analogToDigitalMappings.size(); ++i) {
@@ -1921,7 +1954,7 @@ void InputMapperUI::DrawAnalogToDigitalSection(MappingProfile& profile, const Pr
             if (rc) changed = true;
             ImGui::PopID();
         }
-        ImGui::EndTable();
+        EndTableMinWidth(tblScrolled);
     }
     if (a2dToDelete != -1) {
         profile.analogToDigitalMappings.erase(profile.analogToDigitalMappings.begin() + a2dToDelete);
