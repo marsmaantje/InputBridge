@@ -313,4 +313,62 @@ inline json SerializeProfile(const MappingProfile& profile) {
     return data;
 }
 
+// -- Undo/redo state (stage 7a) ------------------------------------------------
+// The text the edit history stores for a profile: every section an edit can
+// change, but not the server hosts, ports and switches (those are live state).
+// Lives here, next to the file format, so the restore path can be tested
+// without the engine.
+inline std::string EditStateOf(const MappingProfile& profile) {
+    json data;
+    data["name"] = profile.name;
+    SerializeOutputMappings(profile, data);
+    SerializeHapticTargets(profile, data);
+    SerializeButtonMappings(profile, data);
+    SerializeDigitalMappings(profile, data);
+    SerializeAnalogToDigitalMappings(profile, data);
+    SerializeChannelMixes(profile, data, /*keepEmpty=*/true);
+    SerializeConstantMappings(profile, data);
+    SerializeDevices(profile, data); // portable flag and device slots are edits too
+    data["osc_output_protocol_id"] = profile.oscOutputProtocolId;
+    data["osc_input_protocol_id"]  = profile.oscInputProtocolId;
+    data["ws_output_protocol_id"]  = profile.wsOutputProtocolId;
+    data["ws_input_protocol_id"]   = profile.wsInputProtocolId;
+    return data.dump();
+}
+
+// What ApplyEditState found in the state's protocol selection.
+struct EditRestoreResult {
+    bool        protocolsChanged = false; // differs from the profile's current selection
+    std::string oscOutputProtocolId, oscInputProtocolId, wsOutputProtocolId, wsInputProtocolId;
+};
+
+// Parses a state from EditStateOf() and puts its sections into `profile`. The
+// name, server settings and everything else not in the state stay as they are.
+// The protocol ids are NOT written: they come back in the result, so the caller
+// can snapshot the live server settings before it switches protocols.
+// Throws on text that is not a profile state; `profile` is untouched then.
+inline EditRestoreResult ApplyEditState(MappingProfile& profile, const std::string& state) {
+    MappingProfile restored = ParseProfile(json::parse(state));
+    EditRestoreResult result;
+    result.oscOutputProtocolId = restored.oscOutputProtocolId;
+    result.oscInputProtocolId  = restored.oscInputProtocolId;
+    result.wsOutputProtocolId  = restored.wsOutputProtocolId;
+    result.wsInputProtocolId   = restored.wsInputProtocolId;
+    result.protocolsChanged = profile.oscOutputProtocolId != restored.oscOutputProtocolId ||
+                              profile.oscInputProtocolId != restored.oscInputProtocolId ||
+                              profile.wsOutputProtocolId != restored.wsOutputProtocolId ||
+                              profile.wsInputProtocolId != restored.wsInputProtocolId;
+    profile.outputToInput           = std::move(restored.outputToInput);
+    profile.hapticTargets           = std::move(restored.hapticTargets);
+    profile.buttonMappings          = std::move(restored.buttonMappings);
+    profile.digitalMappings         = std::move(restored.digitalMappings);
+    profile.analogToDigitalMappings = std::move(restored.analogToDigitalMappings);
+    profile.channelMixes            = std::move(restored.channelMixes);
+    profile.constantMappings        = std::move(restored.constantMappings);
+    profile.portable                = restored.portable;
+    profile.autoMap                 = restored.autoMap;
+    profile.devices                 = std::move(restored.devices);
+    return result;
+}
+
 } // namespace InputMapping

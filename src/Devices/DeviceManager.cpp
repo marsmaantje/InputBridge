@@ -226,6 +226,11 @@ void DeviceManager::HandleDeviceAdded(SDL_JoystickID instance_id) {
     if (result->haptic) {
         m_HapticDevices[instance_id] = std::move(result->haptic);
     }
+
+    // Bridge joysticks of Wii Remotes and 3D mice and the app's own virtual
+    // devices are virtual: the real device is reported by its own scan.
+    if (m_OnDeviceConnected && !SDL_IsJoystickVirtual(instance_id))
+        m_OnDeviceConnected(m_Devices.back().name);
 }
 
 void DeviceManager::HandleDeviceRemoved(SDL_JoystickID instance_id) {
@@ -327,7 +332,9 @@ void DeviceManager::ScanWiimotes() {
     auto found = InputBridge::Wiimote::WiimoteManager::Scan(already_open);
     for (auto &dev : found) {
         LOG_INFO(kTag, "Wiimote found: %s", dev->Snapshot().hid_path.c_str());
+        const bool board = dev->Snapshot().is_balance_board;
         m_Wiimotes.push_back(std::move(dev));
+        if (m_OnDeviceConnected) m_OnDeviceConnected(board ? "Wii Balance Board" : "Wii Remote");
     }
 }
 
@@ -388,7 +395,9 @@ void DeviceManager::ScanSpaceMice() {
     for (auto &dev : result.opened) {
         LOG_INFO(kTag, "3D mouse found: %s (%s)", dev->Snapshot().model.name,
                  dev->Snapshot().hid_path.c_str());
+        const std::string name = dev->Snapshot().model.name;
         m_SpaceMice.push_back(std::move(dev));
+        if (m_OnDeviceConnected) m_OnDeviceConnected(name);
     }
 }
 

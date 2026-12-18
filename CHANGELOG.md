@@ -11,7 +11,11 @@
 - Input display styles (Icon, Mapping name, SDL name) with tooltips.
 - Application icon.
 - Close to tray and Start minimized, with tray switches for the OSC and WebSocket servers.
+- Tray notification when a compatible device connects (Linux only for now).
 - `Resonite OSC Gamepad` protocol and template, and four portable example mappings for it (Xbox, Steam Controller, HID guitar, Legacy guitar), converted from 0.9.0.
+
+### Changed
+- The tray's OSC and WebSocket entries are plain checkboxes, without the extra symbol.
 
 ### Fixed
 - Choosing `None` as a protocol now reaches the server, so a later save no longer restores the old one.
@@ -20,6 +24,8 @@
 - 0.13.0 can open profiles saved by 0.14.0, but saving them there drops the new settings (constant outputs, portable, auto-map and device match data).
 - Creating, renaming, deleting and importing profiles cannot be undone.
 - Network settings, application settings, templates, presets and backups have no undo.
+- The tray menu closes after a click on a server checkbox, SDL's tray cannot keep a menu open. The device notification has no Windows or macOS backend yet.
+- The narrow window and UI scale check of the Input page moved to the next version.
 
 Entries below are condensed from the [GitHub releases](https://github.com/marsmaantje/InputBridge/releases), with their publication dates.
 

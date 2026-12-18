@@ -2,6 +2,8 @@
 #include "Application.h"
 #include "WindowIconData.h"
 #include "TrayPolicy.h"
+#include "DeviceNotification.h"
+#include "DesktopNotifier.h"
 #include "AppLog.h"
 
 #define IMGUI_DEFINE_MATH_OPERATORS
@@ -385,6 +387,12 @@ bool Application::Init()
     MigrateUserData();
     m_prefs.Load();
     DeviceManager::GetInstance().SetSpaceMouseEnabled(m_prefs.GetBool("SpaceMouseSupport", true));
+    // A notification from the tray for a device that connects later (see DeviceNotification.h).
+    DeviceManager::GetInstance().SetDeviceConnectedCallback([this](const std::string& name) {
+        if (!DeviceNotification::ShouldNotify(m_tray.Exists(), SDL_GetTicks())) return;
+        const auto message = DeviceNotification::Describe(name);
+        DesktopNotifier::Send(message.title, message.body);
+    });
     InitialDeviceScan();
     RestorePreferences();
 
@@ -770,6 +778,7 @@ void Application::Run()
 
 void Application::Shutdown()
 {
+    DeviceManager::GetInstance().SetDeviceConnectedCallback(nullptr); // it captures `this`
     m_tray.Destroy(); // before SDL_Quit
     // -- Release all protocol instances first ----------------------------------
     // ProtocolManager is a static singleton constructed before OSCServer, so it

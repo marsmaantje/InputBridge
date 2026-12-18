@@ -6,6 +6,7 @@
 #include <vector>
 #include <memory>
 #include <map>
+#include <functional>
 
 #include "Haptics/HapticDevice.h"
 #include "Devices/Wiimote/WiimoteManager.h"
@@ -20,6 +21,13 @@ class DeviceManager {
     static DeviceManager& GetInstance();
 
     ~DeviceManager();
+
+    // Called with the device's name when a device the app can use appears: an SDL
+    // joystick or gamepad, a Wii Remote or Balance Board, a 3Dconnexion device.
+    // Not for the app's own virtual devices or bridge joysticks. Devices that are
+    // already there at startup are reported too, so the receiver decides what is news.
+    using DeviceConnectedCallback = std::function<void(const std::string& name)>;
+    void SetDeviceConnectedCallback(DeviceConnectedCallback callback) { m_OnDeviceConnected = std::move(callback); }
 
     void HandleDeviceAdded(SDL_JoystickID instance_id);
     void HandleDeviceRemoved(SDL_JoystickID instance_id);
@@ -84,6 +92,7 @@ class DeviceManager {
     DeviceManager(const DeviceManager&) = delete;
     DeviceManager& operator=(const DeviceManager&) = delete;
 
+    DeviceConnectedCallback m_OnDeviceConnected;
     std::vector<DeviceState> m_Devices;
     std::map<SDL_JoystickID, std::unique_ptr<HapticDevice>> m_HapticDevices;
     BatteryMonitor m_Battery;

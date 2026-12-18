@@ -147,44 +147,17 @@ void MappingProfileStore::SaveProfile(const MappingProfile& profile) const {
 }
 
 std::string MappingProfileStore::EditState(const MappingProfile& profile) const {
-    json data;
-    data["name"] = profile.name;
-    SerializeOutputMappings(profile, data);
-    SerializeHapticTargets(profile, data);
-    SerializeButtonMappings(profile, data);
-    SerializeDigitalMappings(profile, data);
-    SerializeAnalogToDigitalMappings(profile, data);
-    SerializeChannelMixes(profile, data, /*keepEmpty=*/true);
-    SerializeConstantMappings(profile, data);
-    SerializeDevices(profile, data); // portable flag and device slots are edits too
-    data["osc_output_protocol_id"] = profile.oscOutputProtocolId;
-    data["osc_input_protocol_id"] = profile.oscInputProtocolId;
-    data["ws_output_protocol_id"] = profile.wsOutputProtocolId;
-    data["ws_input_protocol_id"] = profile.wsInputProtocolId;
-    return data.dump();
+    return EditStateOf(profile);
 }
 
 void MappingProfileStore::RestoreEditState(const std::string& state) {
     MappingProfile* profile = CurrentProfile();
     if (!profile) return;
     try {
-        MappingProfile restored = ParseProfile(json::parse(state));
         // Close open haptic devices before the targets are replaced.
         OutputMapper::GetInstance().SetActiveHapticTargets(nullptr);
-        profile->outputToInput            = std::move(restored.outputToInput);
-        profile->hapticTargets            = std::move(restored.hapticTargets);
-        profile->buttonMappings           = std::move(restored.buttonMappings);
-        profile->digitalMappings          = std::move(restored.digitalMappings);
-        profile->analogToDigitalMappings  = std::move(restored.analogToDigitalMappings);
-        profile->channelMixes             = std::move(restored.channelMixes);
-        profile->constantMappings         = std::move(restored.constantMappings);
-        profile->portable                 = restored.portable;
-        profile->autoMap                  = restored.autoMap;
-        profile->devices                  = std::move(restored.devices);
-        if (profile->oscOutputProtocolId != restored.oscOutputProtocolId ||
-            profile->oscInputProtocolId != restored.oscInputProtocolId ||
-            profile->wsOutputProtocolId != restored.wsOutputProtocolId ||
-            profile->wsInputProtocolId != restored.wsInputProtocolId) {
+        const EditRestoreResult restored = ApplyEditState(*profile, state);
+        if (restored.protocolsChanged) {
             // Keep the live hosts, ports and switches; only the protocols step back.
             SnapshotServerSettings(*profile);
             profile->oscOutputProtocolId = restored.oscOutputProtocolId;
@@ -197,6 +170,8 @@ void MappingProfileStore::RestoreEditState(const std::string& state) {
         OutputMapper::GetInstance().SetActiveHapticTargets(&profile->hapticTargets);
         SaveProfile(*profile);
     } catch (const std::exception& ex) {
+        // The profile is untouched when parsing fails: hand its haptic targets back.
+        OutputMapper::GetInstance().SetActiveHapticTargets(&profile->hapticTargets);
         LOG_ERROR(kTag, "Failed to restore an undo state: %s", ex.what());
     }
 }

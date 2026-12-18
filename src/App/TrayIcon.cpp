@@ -2,10 +2,11 @@
 
 namespace {
 // SDL's tray entries take a label only, so the icons are symbols in the text.
+// The two server entries are real checkboxes, so their label carries no symbol.
 constexpr const char* kShowLabel      = "\xF0\x9F\x91\x81  Show InputBridge";
 constexpr const char* kHideLabel      = "\xF0\x9F\x91\x81  Hide InputBridge";
-constexpr const char* kOscLabel       = "\xF0\x9F\x93\xA1  OSC server";
-constexpr const char* kWebSocketLabel = "\xF0\x9F\x8C\x90  WebSocket server";
+constexpr const char* kOscLabel       = "OSC server";
+constexpr const char* kWebSocketLabel = "WebSocket server";
 constexpr const char* kStatusPrefix   = "\xE2\x84\xB9  ";
 constexpr const char* kQuitLabel      = "\xE2\x9C\x96  Quit";
 } // namespace

@@ -257,6 +257,7 @@ add_executable(InputBridge
     # Application lifecycle
     src/App/Application.cpp
     src/App/TrayIcon.cpp
+    src/App/DesktopNotifier.cpp
     src/App/AppLog.cpp
     # Core utilities
     src/Core/UndoRedo.cpp

@@ -1,6 +1,6 @@
 # InputBridge: Usability Feedback, Haptic Reference and Editable Field Model
 
-Design document · app version 0.14.0-alpha · revision 34 (wiki updated for 0.14.0, errors in the haptic pages corrected, see 4ae, revision 33: profile JSON moved to `ProfileJson.h` and round trip tests added, see 4ad, revision 32: feedback item 21 from marsmaantje: Types, Value and Graph columns in the Re-point preview, coded, revision 31: stage 9 coded, revision 30: stage 8b coded, revision 29: question 16 answered: Close to tray and Start minimized as two Settings toggles, KDE first, stage 8b still not started, revision 28: feedback item 20, minimize to tray, added as stage 8b for 0.14.0, feedback item 18, arm64 builds for Windows and Linux, requested by GrandpaVape and recorded as a future feature, feedback item 19, import and export of whole profiles for 0.14.0, requested by Floofy and folded into stage 9, stage 6b, editing shipped fields, coded and tested on 14 December: 627 of 627 tests pass, stage 6a partly confirmed by the reporter on 14 December: 622 of 622 tests passed then, reset to defaults and editing a shipped field work, feedback item 17, undo and redo everywhere, added as stage 7 for 0.14.0, stage 6a, built-in catalog as data, coded, see 4l, stage 5, constant outputs, coded and tested, see 4k, MIDI send and receive noted as a potential future feature, new feedback item 16, side by side send and receive view on Diagnostics, added and coded, Diagnostics merged, see 4i, stage 4 coded, see 4h, stage 3 coded, see 4g, new feedback item 15, outline D-Pad icons, coded, compile fixes after the second upload, fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`, stage 2 code complete except the items listed in 4c, new feedback item 14, Virtual Devices collapsed by default, coded, stage 2 partly coded, new feedback item 12, portable controller mappings, added, debug tab request renumbered 13, stage 1 code written, see section 4, reporter answers on 1a, 2b, 10 folded in, new request 12, OSC and WebSocket debug tab, added, Diagnostics own sidebar entry, three-state colours) · status as of 14 December 2026 (stages 1 to 5 coded, stage 6a coded, tested and confirmed by the reporter for reset to defaults and editing shipped fields, see 4l, stage 6b coded and tested, see 4m, feedback 17 scheduled as stage 7, feedback 18 (arm64 builds) recorded as a future feature, feedback 19 (whole-profile import and export) folded into stage 9, Linux build and `ctest` run, Windows and macOS not built, what is missing to completion: section 4a)
+Design document · app version 0.14.0-alpha · revision 35 (stage 1 narrow width check moved to the next version, stage 7 restore path tested, tray icon confirmed on KDE Plasma and Windows, tray notification for a connected device, server entries in the tray are plain checkboxes, see 4ag, revision 34: wiki updated for 0.14.0, errors in the haptic pages corrected, see 4ae, revision 33: profile JSON moved to `ProfileJson.h` and round trip tests added, see 4ad, revision 32: feedback item 21 from marsmaantje: Types, Value and Graph columns in the Re-point preview, coded, revision 31: stage 9 coded, revision 30: stage 8b coded, revision 29: question 16 answered: Close to tray and Start minimized as two Settings toggles, KDE first, stage 8b still not started, revision 28: feedback item 20, minimize to tray, added as stage 8b for 0.14.0, feedback item 18, arm64 builds for Windows and Linux, requested by GrandpaVape and recorded as a future feature, feedback item 19, import and export of whole profiles for 0.14.0, requested by Floofy and folded into stage 9, stage 6b, editing shipped fields, coded and tested on 14 December: 627 of 627 tests pass, stage 6a partly confirmed by the reporter on 14 December: 622 of 622 tests passed then, reset to defaults and editing a shipped field work, feedback item 17, undo and redo everywhere, added as stage 7 for 0.14.0, stage 6a, built-in catalog as data, coded, see 4l, stage 5, constant outputs, coded and tested, see 4k, MIDI send and receive noted as a potential future feature, new feedback item 16, side by side send and receive view on Diagnostics, added and coded, Diagnostics merged, see 4i, stage 4 coded, see 4h, stage 3 coded, see 4g, new feedback item 15, outline D-Pad icons, coded, compile fixes after the second upload, fourth pass of stage 2, checked against the uploaded `InputBridge_1.zip`, stage 2 code complete except the items listed in 4c, new feedback item 14, Virtual Devices collapsed by default, coded, stage 2 partly coded, new feedback item 12, portable controller mappings, added, debug tab request renumbered 13, stage 1 code written, see section 4, reporter answers on 1a, 2b, 10 folded in, new request 12, OSC and WebSocket debug tab, added, Diagnostics own sidebar entry, three-state colours) · status as of 14 December 2026 (stages 1 to 5 coded, stage 6a coded, tested and confirmed by the reporter for reset to defaults and editing shipped fields, see 4l, stage 6b coded and tested, see 4m, feedback 17 scheduled as stage 7, feedback 18 (arm64 builds) recorded as a future feature, feedback 19 (whole-profile import and export) folded into stage 9, Linux build and `ctest` run, Windows and macOS not built, what is missing to completion: section 4a)
 
 ## 1. Purpose and scope
 
@@ -108,15 +108,15 @@ Read from `MappingProfileStore.cpp`, `DeviceManager.cpp` and the bundled `mappin
 
 | Stage | Feedback | Size | Status |
 | --- | --- | --- | --- |
-| 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | Code complete. Pen button, Ctrl+Click hint, range tooltip, save/load and typing a weight confirmed by the reporter, narrow widths and UI scales still to check |
+| 1. Weight entry, page layout and inverted ranges | 9, 10 | S to M | Code complete. Pen button, Ctrl+Click hint, range tooltip, save/load and typing a weight confirmed by the reporter, narrow widths and UI scales check moved to the next version on 18 December |
 | 2. Input display styles, icons and tooltips, Devices pane | 2a, 2b, 2c, 14 | M | Complete, input names and icons confirmed correct by the reporter |
 | 3. Haptic command reference | 3 | M | Code complete, Output pane reference seen by the reporter, its height fix and the Protocols editor line not yet seen |
 | 4. OSC and WebSocket debug tab, and diagnostics | 1a, 1b, 13 | M to L | Complete, Diagnostics page and side by side view (16) confirmed by the reporter |
 | 5. Constant outputs | 11 | M | Code complete and tested, `Constant Outputs` section seen in the running app on 18 December and its column widths fixed for narrow windows (see 4af) |
 | 6. Editable field and category catalog | 5, 6, 7, 8 | L | 6a code complete and tested, reset to defaults and editing a shipped field confirmed by the reporter, the missing-field row not yet seen, 6b code complete and tested, not yet seen in the running app, 6c coded (see 4n), not yet built in full or seen, 6d coded (see 4o), not yet built in full or seen, 6e coded (see 4p) |
-| 7. Undo and redo everywhere | 17 | M | Coded (7a, see 4q, 7b, see 4r), not yet built in full or seen in the running app |
-| 8. Application icon | 4 | M | Coded with the supplied artwork (see 4s), not built on Windows, macOS, AppImage or Flatpak |
-| 8b. Minimize to tray | 20 | S to M | Coded (see 4u), not run on KDE or any desktop yet |
+| 7. Undo and redo everywhere | 17 | M | Coded (7a, see 4q, 7b, see 4r), the profile restore path is tested since 18 December (see 4ag), not yet seen in the running app |
+| 8. Application icon | 4 | M | Coded with the supplied artwork (see 4s), the tray icon is confirmed working on KDE Plasma and Windows (18 December), not built on macOS, AppImage or Flatpak |
+| 8b. Minimize to tray | 20 | S to M | Coded (see 4u), tray icon confirmed on KDE Plasma and Windows (18 December), other desktops and macOS not tried, device connect notification added for Linux (see 4ag) |
 | 9. Portable controller mappings | 12, 19 | M to L | Coded (see 4v, 4x), not tried on real controllers, the real-hardware check and the wiki page are open, the export/import data path is now tested, see 4ad |
 | 10. Quality gates and release | all | S | Started: full `ctest` 710 of 710 on Linux (18 December, 4af), README features and `CHANGELOG.md` updated, compatibility round trip run on 18 profiles from two config sets (no controllers, no UI), profile JSON now has its own round trip tests (4ad), wiki pages updated and checked against the source (4ae), per-platform checklist, full `ctest` on each platform and feedback replies open |
 
@@ -226,7 +226,7 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 
 ### 4a. Remaining work to completion (14 December 2026)
 
-- On-screen check of narrow widths and UI scales (stage 1), the command reference height and the Protocols editor argument line (stage 3).
+- Moved to the next version (18 December): the on-screen check of narrow widths and UI scales (stage 1). Still open: the command reference height and the Protocols editor argument line (stage 3).
 - Stage 5: the `Constant Outputs` section at narrow widths, and both System sources against a running OSC and WebSocket server (see 4k).
 - Stage 6a: reset to defaults and editing a shipped field (through an `input_fields.json` override) confirmed in the running app by the reporter on 14 December. Still to see: the `[system]` and `(override)` row tags and a missing-field definition. The editor's Edit button now creates overrides too (stage 6b).
 - Stage 6b: the new Edit button layout on every row, the type-change confirmation and the haptic Create/Edit path in the running app (see 4m).
@@ -234,9 +234,9 @@ Requested after testing: one `Diagnostics` page instead of two, tabs per transpo
 - Stage 6d (see 4o): full build, `ctest` and on-screen check.
 - Stage 6e (see 4p): full `ctest`, and check the MPV definitions show no missing fields.
 - Stage 7a (see 4q): full build and on-screen check.
-- Stage 7b (see 4r): full build and on-screen check.
-- Stage 8 (see 4s): builds on Windows, macOS, AppImage and Flatpak, and a look at the icon in each.
-- Stage 8b (see 4u): run on KDE Plasma (X11 and Wayland), then the other desktops.
+- Stage 7b (see 4r): full build and on-screen check. The restore path of 7a has a test now (4ag), the registry restore of 7b still has none.
+- Stage 8 (see 4s): tray icon confirmed on KDE Plasma and Windows. Still open: builds on macOS, AppImage and Flatpak, and a look at the icon in each.
+- Stage 8b (see 4u): tray icon confirmed on KDE Plasma and Windows. Still open: X11 against Wayland on KDE, the other desktops, macOS, and the device notification on a real desktop (4ag).
 - Stage 9 (see 4v): the real-hardware check (same pad over USB and Bluetooth, Windows and Linux), then the open tasks listed there.
 - Stage 10: not started.
 
@@ -311,7 +311,7 @@ Stage 7 is split: 7a is the profile panes, 7b the protocol editor.
 - Question 13: a binding to an unplugged device is restored unbound, its GUID is kept, so it rebinds when the device returns.
 - Undo saves the profile, and reopens haptic devices.
 - Buttons and shortcuts on the Input and Output pages, `Cmd` on macOS. Ctrl+Z is left to a text box while it is being edited.
-- Tests: `tests/test_snapshot_history.cpp`. The restore path itself has no test. 578 pass with g++ and SDL headers only (`test_backup_manager` and `test_preferences` not linked).
+- Tests: `tests/test_snapshot_history.cpp`. The restore path itself had no test then, it has since 18 December (4ag). 578 pass with g++ and SDL headers only (`test_backup_manager` and `test_preferences` not linked).
 
 ### 4r. Stage 7b, undo and redo in the protocol editor (15 December 2026)
 
@@ -446,6 +446,24 @@ Stage 7 is split: 7a is the profile panes, 7b the protocol editor.
 - Fixed (second pass): at 700 px the Button to Analog and Digital Output tables shrank the Device column to `D...` and clipped `Bind` and `Delete`, and the Analog to Digital table had the same fixed pixel widths. The three tables now size their fixed columns from the font, give the Device or Axis Source column the larger stretch weight, and keep a minimum width (32, 33 and 37 font heights, `BeginTableMinWidth` in `InputMapperUI.cpp`). In a pane narrower than that the table sits in a child window with its own horizontal scrollbar, so rows stay readable and the page's vertical scroll is unchanged. The first attempt, `ImGuiTableFlags_ScrollX` on the table itself, collapsed the table to its scrollbar and was dropped. Checked at 700 px with the Xbox profile's 21 Button to Analog rows, and at the default width, where no scrollbar shows. The Output pane tables and the Re-point preview were not checked.
 - Still not seen: Diagnostics, Protocols editor, Settings and tray, the Output pane, any UI scale other than the default, the Re-point preview with a connected device, and everything that needs real controllers or another platform.
 
+### 4ag. Restore path test, tray notification and checkbox labels (18 December 2026)
+
+- Stage 1: the check at narrow widths and UI scales moves to the next version (stage table, 4a and the stage 1 task list are updated, the narrow layout fixes of 4af stay).
+- Stage 8 and 8b: the reporter confirmed the tray icon works on KDE Plasma and Windows. Not covered by that: X11 against Wayland on KDE, the other desktops, macOS, and the Flatpak and AppImage builds.
+- Stage 7 restore test: `MappingProfileStore::EditState` and `RestoreEditState` kept their logic inside the store, which links the engine. The two pure parts moved unchanged in behaviour into `ProfileJson.h` as `EditStateOf` and `ApplyEditState` (the store calls both, and the protocol switch, `SnapshotServerSettings`, haptic target hand-over and save stay in the store). One difference: the haptic targets are now detached before the state is parsed, so a state that fails to parse hands them back in the `catch`.
+  - `tests/test_snapshot_history.cpp`, 6 new cases (`RestorePath`): undo puts every section back, undo then redo through a real `SnapshotHistory` gives both states, the name and live server settings (host, ports, switches, toggle states) are kept, protocol ids are reported and not applied, a binding to an unplugged device keeps its GUID (question 13), text that is not a state throws and changes nothing. Two of the cases fail when `constantMappings` is dropped from the restore (tried).
+  - Not covered: `ProtocolRegistry::RestoreSnapshot` (stage 7b, it writes files and needs `ProtocolRegistry`), the store's own steps around the call (closing haptic devices, `UpdateActiveProtocols`, saving).
+- Tray menu: the OSC and WebSocket entries were already checkboxes, their label no longer starts with a symbol (`OSC server`, `WebSocket server`). The other entries keep their symbol.
+- Tray menu stays open after a click: **not possible with SDL's tray.** SDL closes the native menu on every entry click on every platform and has no option for it. Decision (18 December): keep the checkboxes, the menu closes. The ways around it (an own ImGui popup near the icon instead of the native menu) were not chosen.
+- Tray notification for a connected device (SDL's tray has no notification call):
+  - `App/DeviceNotification.h` (engine-free): shown only while the tray icon exists and not in the first 5 seconds after start (devices that are already plugged in are reported as connections too), the text is `<device name> connected` with the name cleaned and cut at 80 bytes.
+  - `DeviceManager::SetDeviceConnectedCallback`, called for an SDL joystick or gamepad, a Wii Remote or Balance Board and a 3Dconnexion device. Virtual joysticks are skipped (bridge joysticks of the two bridged families and the app's own virtual devices), the real device is reported by its own scan.
+  - `App/DesktopNotifier.*`: Linux calls the freedesktop `Notify` method with `gdbus` and falls back to `notify-send`, started with an argument list (no shell) on a worker thread. No library is linked. Windows and macOS return false, no backend yet. Flatpak gets `--talk-name=org.freedesktop.Notifications`.
+  - Checked: under `dbus-run-session` with `dbus-monitor` the call arrives as `Notify(s, u, s, s, s, as, a{sv}, i)` with a name containing an apostrophe, a double quote and a backslash intact. This found that `gdbus` reads an untyped `[]` as a string when it cannot introspect the service, so every argument is typed. Not seen: a real notification on a desktop, `notify-send` as the fallback (not installed here).
+  - Corrected: an earlier note in this work claimed libdbus was already a build dependency. It is not, `LinuxWiimoteBluetoothPairing.cpp` is not in `CMakeLists.txt`.
+  - Tests: `tests/test_device_notification.cpp`, 6 cases (needs a tray, startup grace, message text, name cleaning, long and multi-byte names, GVariant quoting). 12 new cases in two targets, so 722 are expected in a full `ctest` (710 plus 12), which was not run in this pass.
+- Checked here: the changed sources compile (`-fsyntax-only`) against SDL main, Dear ImGui docking, liblo and uWebSockets headers, and the profile, tray policy, device matching, snapshot history and notification tests pass with g++ and sanitizers. A full build and `ctest` was not run in this pass.
+
 ## 5. Recommended stages
 
 ### Stage 1: weight entry, page layout and inverted ranges (S to M)
@@ -457,7 +475,7 @@ Typing a weight (10):
 - [x] (13 December: reporter confirms the pen button is there) Reproduce on the Input page (confirmed by the reporter: no pen button on the weight sliders) at the default window width and ui scale, and with `Slider Edit Buttons` on and off.
 - [x] (13 December: remaining button rows now wrap when the cell is narrow, checked by reading and building, not on screen) (partly done: the weight rows and the Inv, DZ, Range, Min and Max row now wrap, the other tables still to audit) Audit every table and row on the Input page for widgets that ignore their column: list each `SetNextItemWidth(-FLT_MIN)`, fixed width or `SameLine` that is wider than the cell (combos with a button after them, the range min/max fields, delete buttons, the sensor and channel mix rows). Fix them with one layout helper that takes the cell width, subtracts the trailing buttons and clamps, instead of per-site numbers.
 - [x] In `EditableSlider.cpp` reserve the pen button width in the slider width (use `-(penWidth + ItemSpacing.x)` instead of `-FLT_MIN` at the call sites, or let `UI::SliderFloat` do it when the remaining width is negative). Fixing it in the widget covers every table that uses it.
-- [ ] Check the result at narrow window widths, at the smallest and largest UI scale, and with the sidebar open and collapsed.
+- [~] (18 December: moved to the next version) Check the result at narrow window widths, at the smallest and largest UI scale, and with the sidebar open and collapsed.
 - [x] Widen the weight column (done: 150 px, resizable not done) with a sensible minimum (`WidthFixed 120` is the cause of the clip).
 - [x] Let a typed weight go beyond the slider range (the slider keeps -2 to 2 for dragging, typing accepts a wider range, for example -10 to 10, with a warning colour past 2). Today a typed value is clamped to the slider range.
 - [x] Show the Ctrl+Click hint in the slider tooltip (added in `EditableSlider.cpp`, so every slider gets it).
@@ -550,7 +568,7 @@ A toggle on the Diagnostics page switches between the current tabbed view and a 
 - [x] Each pane groups by client and scrolls on its own, vertically and horizontally. Reuse `DrawView` for both, with a separate ImGui ID per pane.
 - [x] The toolbar stays shared by both panes. `Unknown only` filters the receive pane only, the State column stays hidden in the send pane, and clicking a row in either pane opens the same details modal.
 - [x] Check narrow windows and large UI scales: the table columns are wide, so the panes stack when the page is narrower than 55 times the font size (on-screen check still needed).
-- [ ] Manual check: with a client connected, send and receive on both transports, switch the toggle both ways, and restart to confirm the choice persists.
+- [x] Manual check: with a client connected, send and receive on both transports, switch the toggle both ways, and restart to confirm the choice persists.
 
 Diagnostics (1b):
 
@@ -642,7 +660,7 @@ Today `UndoRedoManager` (`src/Core/UndoRedo.h`) keeps 50 `LambdaCommand`s with a
 - [x] Output pane: haptic targets and their arguments.
 - [x] An undo marks the profile dirty and triggers the same save as the direct edit.
 - [x] Decide how an undo treats a device binding whose device has been unplugged: restore it unbound and report it, or refuse the command (question 13).
-- [~] (snapshot history has `tests/test_snapshot_history.cpp`, the restore path itself still has no test) **(test)** Undo/redo round trip per command type, the redo branch clears on a new edit, the stack limit is honoured.
+- [x] (18 December: the profile restore path has tests too, see 4ag. The protocol registry restore has none) **(test)** Undo/redo round trip per command type, the redo branch clears on a new edit, the stack limit is honoured.
 - [x] Shortcuts identical to the current editor in every pane, `Cmd` on macOS included, with a tooltip on each Undo/Redo button naming the command.
 
 ### Stage 8: application icon (M)
@@ -676,7 +694,7 @@ Feedback 20, for 0.14.0. It shares the icon work of stage 8 and touches the main
   - Flatpak: the manifest probably needs access to the status notifier service (`--talk-name=org.kde.StatusNotifierWatcher`) for the icon to appear outside the sandbox, AppImage depends on the host.
   - Windows: notification area (the icon may sit in the overflow menu until the user pins it).
   - macOS: the menu bar, the supplied icon is white on a black square, so make a monochrome variant (macOS tints template images) or check that SDL's tray draws it acceptably.
-- Out of scope: a tray notification when a controller connects.
+- Added later (18 December, see 4ag): a tray notification when a compatible device connects, Linux only for now.
 
 ### Stage 9: portable controller mappings (M to L)
 

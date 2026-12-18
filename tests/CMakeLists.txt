@@ -297,7 +297,7 @@ gtest_discover_tests(test_protocol_docs)
 # test_snapshot_history --------------------------------------------------------
 add_executable(test_snapshot_history test_snapshot_history.cpp)
 target_include_directories(test_snapshot_history PRIVATE ${IB_SRC} ${IB_JSON})
-target_link_libraries(test_snapshot_history PRIVATE GTest::gtest_main)
+target_link_libraries(test_snapshot_history PRIVATE GTest::gtest_main SDL3::SDL3)
 gtest_discover_tests(test_snapshot_history)
 
 # test_icon_assets -------------------------------------------------------------
@@ -306,6 +306,12 @@ target_include_directories(test_icon_assets PRIVATE ${IB_SRC})
 target_compile_definitions(test_icon_assets PRIVATE IB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_link_libraries(test_icon_assets PRIVATE GTest::gtest_main)
 gtest_discover_tests(test_icon_assets)
+
+# test_device_notification -----------------------------------------------------
+add_executable(test_device_notification test_device_notification.cpp)
+target_include_directories(test_device_notification PRIVATE ${IB_SRC})
+target_link_libraries(test_device_notification PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_device_notification)
 
 # test_tray_policy ------------------------------------------------------------
 add_executable(test_tray_policy test_tray_policy.cpp)

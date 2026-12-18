@@ -12,6 +12,8 @@ finish-args:
     # System tray icon (Settings: Close to tray, Start minimized). Without this the
     # icon may not appear on the host desktop and the app falls back to quitting.
     - --talk-name=org.kde.StatusNotifierWatcher
+    # Tray notification when a device connects (gdbus call to the desktop's notification service).
+    - --talk-name=org.freedesktop.Notifications
     # Wiimote/Balance Board udev permission rule support (see
     # packaging/linux/README.md and Devices/Wiimote/Linux/*):
     # - Bind-mounts the HOST's real /etc/udev/rules.d through at the same
