@@ -4,6 +4,7 @@
 #include <string>
 #include "App/TrayIcon.h"
 #include "App/TrayPolicy.h"
+#include "App/WindowRestore.h"
 #include "Preferences/Preferences.h"
 
 /// Top-level application object.  Owns the SDL window, renderer, and ImGui
@@ -60,6 +61,7 @@ private:
     void ApplyTrayOptions();   // creates or removes the tray icon to match the settings
     void HideToTray();
     void ShowFromTray();
+    WindowRestore::Snapshot CaptureWindow() const; // current maximized/minimized/fullscreen state and rectangle
     void HandleTrayRequests();
 
     // -- SDL / ImGui objects -----------------------------------------------
@@ -83,6 +85,7 @@ private:
     bool        m_startMinimized = false;
     bool        m_notifyDevices  = true; // preference NotifyDeviceChanges
     bool        m_windowHidden   = false;
+    WindowRestore::Snapshot m_savedWindow; // taken in HideToTray, applied in ShowFromTray
     std::string m_trayError;       // shown in Settings when the tray cannot be created
     Uint64      m_lastTrayStatus = 0;
 

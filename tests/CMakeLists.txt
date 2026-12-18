@@ -338,3 +338,11 @@ add_executable(test_category_catalog test_category_catalog.cpp)
 target_include_directories(test_category_catalog PRIVATE ${IB_SRC} ${IB_JSON})
 target_link_libraries(test_category_catalog PRIVATE GTest::gtest_main)
 gtest_discover_tests(test_category_catalog)
+
+# test_window_restore ----------------------------------------------------------
+# Which steps put a window back after it was hidden to the tray (maximized stays
+# maximized, a normal window keeps its size and place).
+add_executable(test_window_restore test_window_restore.cpp)
+target_include_directories(test_window_restore PRIVATE ${IB_SRC})
+target_link_libraries(test_window_restore PRIVATE GTest::gtest_main)
+gtest_discover_tests(test_window_restore)

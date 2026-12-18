@@ -387,6 +387,7 @@ bool Application::Init()
     MigrateUserData();
     m_prefs.Load();
     DeviceManager::GetInstance().SetSpaceMouseEnabled(m_prefs.GetBool("SpaceMouseSupport", true));
+    DesktopNotifier::SetAppIcon(kWindowIconPixels, kWindowIconSize); // the Windows toast shows it
     // A notification for a device that connects or disconnects later (see DeviceNotification.h).
     DeviceManager::GetInstance().SetDeviceChangedCallback(
         [this](const std::string& name, DeviceNotification::Kind kind, bool connected) {
@@ -459,9 +460,22 @@ void Application::ApplyTrayOptions()
     }
 }
 
+WindowRestore::Snapshot Application::CaptureWindow() const
+{
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(m_window);
+    int x = 0, y = 0, w = 0, h = 0;
+    SDL_GetWindowPosition(m_window, &x, &y);
+    SDL_GetWindowSize(m_window, &w, &h);
+    return WindowRestore::Capture((flags & SDL_WINDOW_MAXIMIZED) != 0, (flags & SDL_WINDOW_MINIMIZED) != 0,
+                                  (flags & SDL_WINDOW_FULLSCREEN) != 0, x, y, w, h);
+}
+
 void Application::HideToTray()
 {
     if (!m_tray.Exists()) return;
+    // Take the state while the window is still up: a hidden window reports
+    // nothing useful on every platform.
+    m_savedWindow = CaptureWindow();
     SDL_HideWindow(m_window);
     m_windowHidden = true;
     m_tray.SetWindowHidden(true);
@@ -470,7 +484,28 @@ void Application::HideToTray()
 void Application::ShowFromTray()
 {
     SDL_ShowWindow(m_window);
-    SDL_RestoreWindow(m_window);
+    SDL_SyncWindow(m_window);
+
+    // SDL_RestoreWindow un-maximizes a maximized window, so it is only called
+    // for one that is minimized (the system then returns it to its earlier state).
+    if (WindowRestore::NeedsRestore(CaptureWindow())) {
+        SDL_RestoreWindow(m_window);
+        SDL_SyncWindow(m_window);
+    }
+
+    // Whatever the platform lost while the window was hidden is put back.
+    const WindowRestore::Snapshot now = CaptureWindow();
+    const WindowRestore::Fixes fixes = WindowRestore::Reapply(m_savedWindow, now);
+    if (fixes.fullscreen) {
+        SDL_SetWindowFullscreen(m_window, true);
+    } else if (fixes.maximize) {
+        SDL_MaximizeWindow(m_window);
+    } else if (fixes.moveResize) {
+        SDL_SetWindowSize(m_window, m_savedWindow.w, m_savedWindow.h);
+        SDL_SetWindowPosition(m_window, m_savedWindow.x, m_savedWindow.y);
+    }
+    SDL_SyncWindow(m_window);
+
     SDL_RaiseWindow(m_window);
     m_windowHidden = false;
     m_tray.SetWindowHidden(false);
@@ -781,6 +816,7 @@ void Application::Run()
 void Application::Shutdown()
 {
     DeviceManager::GetInstance().SetDeviceChangedCallback(nullptr); // it captures `this`
+    DesktopNotifier::Shutdown(); // its worker thread and icon, before SDL_Quit
     m_tray.Destroy(); // before SDL_Quit
     // -- Release all protocol instances first ----------------------------------
     // ProtocolManager is a static singleton constructed before OSCServer, so it

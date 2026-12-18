@@ -482,8 +482,9 @@ if(WIN32)
         # and CfgMgr32 for device info.  No DirectInput dependency needed.
         target_link_libraries(InputBridge PRIVATE setupapi cfgmgr32)
     endif()
-    # Windows native file dialogs and networking
-    target_link_libraries(InputBridge PRIVATE ws2_32 comdlg32)
+    # Windows native file dialogs and networking; shell32/user32/gdi32 for the
+    # device notification (Shell_NotifyIcon balloon, see DesktopNotifier.cpp)
+    target_link_libraries(InputBridge PRIVATE ws2_32 comdlg32 shell32 user32 gdi32)
 endif()
 
 if(APPLE AND ENABLE_EXCLUSIVE_INPUT)
