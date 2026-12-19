@@ -15,6 +15,7 @@
 - `Resonite OSC Gamepad` protocol and template, and four portable example mappings for it (Xbox, Steam Controller, HID guitar, Legacy guitar), converted from 0.9.0.
 
 ### Changed
+- The Settings page is grouped under headings (Appearance, Window and tray, Devices and input, Files and folders), then Performance and (on Linux) Troubleshooting.
 - The tray's OSC and WebSocket entries are checkbox glyphs (☑ ☐) that line up with the other entries.
 
 ### Fixed
