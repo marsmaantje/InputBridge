@@ -224,6 +224,13 @@ ImVec4 MatchColor(MatchLevel level) {
 // A binding that remembers a device which is not connected (stage 9 badge on unbound rows).
 // The device combo shows "Not found: <saved label>" in red instead of a plain "None".
 bool IsUnbound(const std::string& guid, SDL_JoystickID instance) { return !guid.empty() && instance == 0; }
+
+// Lights up the current table row while the physical button behind it is held,
+// so a press shows which rows it feeds. RowBg1 wins over the striped RowBg
+// colour. Call right after TableNextRow().
+void HighlightRowIfPressed(bool pressed) {
+    if (pressed) ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, IM_COL32(60, 180, 100, 110));
+}
 std::string UnboundLabel(const std::string& guid) { return "Not found: " + DeviceLabel(ParseDeviceGuid(guid)); }
 constexpr const char* kUnboundTip =
     "The device this binding was made with is not connected, so it does nothing.\n"
@@ -341,14 +348,14 @@ void InputMapperUI::DrawProfileFiles() {
         const std::string dir = MappingProfileStore::GetMappingsDirectory().string();
         SDL_ShowOpenFileDialog(OnImportChosen, nullptr, nullptr, kJsonFilter, 1, dir.c_str(), false);
     }
-    ImGui::SetItemTooltip("Add a mapping profile from a file. The file is copied into your mappings folder.");
+    ImGui::SetItemTooltip("Add a mapping profile from a file. The file is copied into your mappings folder,\nand the protocol definitions inside it are added to your Protocols.");
     if (profile) {
         ImGui::SameLine();
         if (ImGui::Button("Export...")) {
             const std::string suggested = (MappingProfileStore::GetMappingsDirectory() / (profile->name + ".json")).string();
             SDL_ShowSaveFileDialog(OnExportChosen, nullptr, nullptr, kJsonFilter, 1, suggested.c_str());
         }
-        ImGui::SetItemTooltip("Write this whole profile (every mapping, mix, constant, haptic target and server\nsetting) to one file you can share.");
+        ImGui::SetItemTooltip("Write this whole profile (every mapping, mix, constant, haptic target and server\nsetting, plus the protocol definitions it uses) to one file you can share.");
         ImGui::SameLine();
         ImGui::Checkbox("Make portable", &m_ExportPortable);
         ImGui::SetItemTooltip("Mark the copy so it also binds to another device of the same model, and leave out\nwhat is specific to this PC (the Wii Remote hash and the OSC host).");
@@ -1467,7 +1474,7 @@ void InputMapperUI::DrawDigitalOutputSection(MappingProfile& profile, const Prot
         return;
     }
 
-    ImGui::TextWrapped("Bind device buttons to digital (0/1) output fields.");
+    ImGui::TextWrapped("Bind device buttons to digital (0/1) output fields. A row lights up while its button is held.");
     if (ImGui::Button("Add Digital Mapping")) {
         profile.digitalMappings.push_back({});
         changed = true;
@@ -1490,6 +1497,7 @@ void InputMapperUI::DrawDigitalOutputSection(MappingProfile& profile, const Prot
             bool rc = false;
             ImGui::PushID(5000 + i);
             ImGui::TableNextRow();
+            HighlightRowIfPressed(dm.instance_id != 0 && IsButtonMappingPressed(dm, m_DeviceManager));
 
             ImGui::TableSetColumnIndex(0);
             std::string dname = "None";
@@ -1577,7 +1585,7 @@ void InputMapperUI::DrawButtonToAnalogSection(MappingProfile& profile, const Pro
         ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.f, 1.f), "Button to Analog Mappings  (%s)", outDef->name.c_str());
     else
         ImGui::TextColored(ImVec4(0.8f, 0.8f, 0.4f, 1.f), "Button to Analog Mappings  (legacy - no protocol selected)");
-    ImGui::TextWrapped("Override an analog output with a fixed value when a button is held.");
+    ImGui::TextWrapped("Override an analog output with a fixed value when a button is held. A row lights up while its button is held.");
     if (ImGui::Button("Add Mapping")) {
         profile.buttonMappings.push_back({});
         changed = true;
@@ -1601,6 +1609,7 @@ void InputMapperUI::DrawButtonToAnalogSection(MappingProfile& profile, const Pro
             bool rc = false;
             ImGui::PushID(1000 + i);
             ImGui::TableNextRow();
+            HighlightRowIfPressed(bm.instance_id != 0 && IsButtonMappingPressed(bm, m_DeviceManager));
 
             ImGui::TableSetColumnIndex(0);
             std::string dname = "None";

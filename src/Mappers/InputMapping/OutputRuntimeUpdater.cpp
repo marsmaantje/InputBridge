@@ -19,23 +19,6 @@ namespace InputMapping {
 
 namespace {
 
-template <typename ButtonMapping>
-bool IsButtonMappingPressed(const ButtonMapping& m, const DeviceManager& dm) {
-    if (m.button_index != -1 || m.hat_index != -1) { // sentinel (< -1) is a gamepad paddle button
-        SDL_Joystick* j = FindJoystick(m.instance_id, dm);
-        if (!j) return false;
-        if (m.button_index != -1) return ReadButtonState(m.instance_id, m.button_index, dm);
-        return (SDL_GetJoystickHat(j, m.hat_index) & m.hat_mask) != 0;
-    }
-    if (m.sensor_channel != InputSource::SensorChannel::None) {
-        InputSource tmp;
-        tmp.instance_id = m.instance_id;
-        tmp.sensorChannel = m.sensor_channel;
-        return ProcessSensor(tmp, dm) > 0.5f;
-    }
-    return false;
-}
-
 bool IsAnalogToDigitalActive(const AnalogToDigitalMapping& am, const DeviceManager& dm) {
     if (am.source.instance_id == 0 && am.source.axisIndex == -1 &&
         am.source.sensorChannel == InputSource::SensorChannel::None)

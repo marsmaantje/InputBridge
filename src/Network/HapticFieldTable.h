@@ -133,6 +133,18 @@ inline constexpr Entry kEntries[] = {
 
 inline constexpr std::size_t kEntryCount = sizeof(kEntries) / sizeof(kEntries[0]);
 
+/// A caveat about how one kind of device plays the commands above. Shown under
+/// the table in the Output pane and in the generated Markdown.
+struct DeviceNote {
+    const char* device;
+    const char* text;
+};
+
+inline constexpr DeviceNote kDeviceNotes[] = {
+    { "Wii Remote",
+      "Wii rumble is faked by rapidly turning it on and off, so Bluetooth timing issues make it inconsistent." },
+};
+
 /// Subchannel effects (`/haptic/<effect>/<slot>`): same arguments as the fixed path.
 /// Gain has no slot and therefore no subchannel form.
 inline bool HasSubchannelForm(HapticEffectKind kind) {
@@ -223,6 +235,10 @@ inline std::string GenerateMarkdown() {
     md += "`/haptic/<effect>/<slot>` with effect `rumble`, `constant`, `periodic` or `condition` and a non-negative integer slot. "
           "The arguments are identical to the fixed path. Use it for hosts that deliver only one message per path per frame "
           "(for example Resonite). `/haptic/gain` has no subchannel form.\n";
+    md += "\n## Device notes\n\n";
+    for (const DeviceNote& n : kDeviceNotes) {
+        md += "- **"; md += n.device; md += ":** "; md += n.text; md += '\n';
+    }
     return md;
 }
 

@@ -333,6 +333,14 @@ target_compile_definitions(test_profile_roundtrip PRIVATE IB_SOURCE_DIR="${CMAKE
 target_link_libraries(test_profile_roundtrip PRIVATE GTest::gtest_main SDL3::SDL3)
 gtest_discover_tests(test_profile_roundtrip)
 
+# test_profile_bundle -----------------------------------------------------------
+# The protocol definitions an exported profile carries: referenced ids, id remap
+# on import, and which definition ids are safe file names.
+add_executable(test_profile_bundle test_profile_bundle.cpp)
+target_include_directories(test_profile_bundle PRIVATE ${IB_SRC})
+target_link_libraries(test_profile_bundle PRIVATE GTest::gtest_main SDL3::SDL3)
+gtest_discover_tests(test_profile_bundle)
+
 # test_category_catalog --------------------------------------------------------
 add_executable(test_category_catalog test_category_catalog.cpp)
 target_include_directories(test_category_catalog PRIVATE ${IB_SRC} ${IB_JSON})

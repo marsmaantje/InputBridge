@@ -2,6 +2,7 @@
 #include "ConstantOutputs.h"
 #include "ProfileDevices.h"
 #include "InputSourceJson.h"
+#include "ProfileBundle.h"
 #include "ProfileJson.h"
 
 #include "App/Log.h"
@@ -20,6 +21,7 @@
 #include <SDL3/SDL_filesystem.h>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <nlohmann/json.hpp>
 
 static constexpr const char* kTag = "InputMapper";
@@ -29,6 +31,26 @@ using json = nlohmann::json;
 namespace InputMapping {
 
 namespace {
+
+// Installs the protocol definitions that travel inside an exported profile file and
+// points the profile at the ids they were installed under.
+void InstallBundledDefinitions(const json& data, MappingProfile& profile) {
+    const auto bundled = data.find(kBundledDefinitionsKey);
+    if (bundled == data.end() || !bundled->is_array()) return;
+
+    std::map<std::string, std::string> installedAs;
+    for (const json& definition : *bundled) {
+        if (!definition.is_object() || !definition.contains("id") || !definition["id"].is_string()) continue;
+        const std::string original = definition["id"].get<std::string>();
+        const std::string installed = ProtocolRegistry::GetInstance().InstallBundledDefinition(definition.dump());
+        if (installed.empty()) {
+            LOG_ERROR(kTag, "Could not install the protocol definition '%s' from the profile file", original.c_str());
+            continue;
+        }
+        if (installed != original) installedAs[original] = installed;
+    }
+    RemapProtocolIds(profile, installedAs);
+}
 
 // Copies an older profile (a lower "profile_version", or none) aside once,
 // before the first save of this version overwrites it. Lives in mappings/backups/
@@ -422,9 +444,19 @@ bool MappingProfileStore::ExportProfile(const MappingProfile& profile, const std
     try {
         MappingProfile copy = profile;
         if (makePortable) MakePortable(copy);
+        json data = SerializeProfile(copy);
+        // The protocol definitions the profile points at are separate files on this PC; without them
+        // the copy would name protocols that do not exist where it is imported.
+        json definitions = json::array();
+        for (const std::string& id : ReferencedProtocolIds(copy)) {
+            const std::string text = ProtocolRegistry::GetInstance().DefinitionBundleText(id, makePortable);
+            if (!text.empty()) definitions.push_back(json::parse(text));
+        }
+        if (!definitions.empty()) data[kBundledDefinitionsKey] = std::move(definitions);
+
         std::ofstream out(path);
         if (!out) throw std::runtime_error("cannot write " + path.string());
-        out << SerializeProfile(copy).dump(4);
+        out << data.dump(4);
         return true;
     } catch (const std::exception& ex) {
         if (error) *error = ex.what();
@@ -448,7 +480,9 @@ int MappingProfileStore::ImportProfile(const std::filesystem::path& path, Import
     try {
         std::ifstream in(path);
         if (!in) throw std::runtime_error("cannot read " + path.string());
-        MappingProfile p = ParseProfile(json::parse(in));
+        const json data = json::parse(in);
+        MappingProfile p = ParseProfile(data);
+        InstallBundledDefinitions(data, p);
 
         // File names come from profile names, so keep them safe on every system.
         for (char& c : p.name)

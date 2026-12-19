@@ -194,8 +194,9 @@ if(ENABLE_WEBSOCKETS)
             endif()
 
             get_filename_component(OPENSSL_LIB_DIR "${OPENSSL_LIB_PATH}" DIRECTORY)
-            find_file(OPENSSL_CRYPTO_DLL NAMES libcrypto-3-x64.dll libcrypto-1_1-x64.dll HINTS "${OPENSSL_LIB_DIR}/../bin" NO_DEFAULT_PATH)
-            find_file(OPENSSL_SSL_DLL NAMES libssl-3-x64.dll libssl-1_1-x64.dll HINTS "${OPENSSL_LIB_DIR}/../bin" NO_DEFAULT_PATH)
+            # The DLL names carry the architecture: -x64 for x64 builds, -arm64 for Windows on ARM.
+            find_file(OPENSSL_CRYPTO_DLL NAMES libcrypto-3-x64.dll libcrypto-3-arm64.dll libcrypto-1_1-x64.dll HINTS "${OPENSSL_LIB_DIR}/../bin" NO_DEFAULT_PATH)
+            find_file(OPENSSL_SSL_DLL NAMES libssl-3-x64.dll libssl-3-arm64.dll libssl-1_1-x64.dll HINTS "${OPENSSL_LIB_DIR}/../bin" NO_DEFAULT_PATH)
             if(OPENSSL_CRYPTO_DLL AND OPENSSL_SSL_DLL)
                 install(FILES ${OPENSSL_CRYPTO_DLL} ${OPENSSL_SSL_DLL} DESTINATION bin)
             endif()

@@ -23,6 +23,12 @@ void DrawIntro(int receivePort, const std::vector<int>& virtualIds) {
                           "/haptic/<effect>/<slot>; the slot argument is still used.");
 }
 
+// Per-device caveats, one wrapped line each, above the table.
+void DrawDeviceNotes() {
+    for (const auto& n : HapticFieldTable::kDeviceNotes)
+        ImGui::TextDisabled("%s: %s", n.device, n.text);
+}
+
 void DrawRow(const HapticFieldTable::Entry& e, int receivePort, int index) {
     ImGui::TableNextRow();
     ImGui::PushID(index);
@@ -62,6 +68,7 @@ void HapticReferencePanel::Draw(int receivePort, const std::vector<int>& virtual
     if (!ImGui::CollapsingHeader("Command reference")) return;
 
     DrawIntro(receivePort, virtualIds);
+    DrawDeviceNotes();
 
     constexpr ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
                                       ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollX |

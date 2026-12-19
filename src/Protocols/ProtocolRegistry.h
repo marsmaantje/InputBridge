@@ -110,6 +110,16 @@ public:
     bool ExportDefinition(const std::string& id, const std::string& path);
     std::string ImportDefinition(const std::string& path);
 
+    // Profile files carry the definitions they use (see ProfileBundle.h).
+    // The definition as JSON text for embedding, or "" for an unknown id. `portable` resets the
+    // OSC host, which belongs to the exporting PC.
+    std::string DefinitionBundleText(const std::string& id, bool portable) const;
+    // Installs a definition taken from a profile file and returns the id to use for it, or ""
+    // when the text is not a usable definition. The same id with the same content is reused;
+    // a new id is kept; an id that exists with other content is installed as a renamed copy
+    // under a new id, so nothing the user already has is overwritten.
+    std::string InstallBundledDefinition(const std::string& jsonText);
+
     /** Remove a definition and delete its file from disk. */
     void DeleteDefinition(const std::string& id);
 
@@ -131,6 +141,8 @@ private:
 
     void LoadFieldCatalog();
     void LoadDefinitionFiles();
+    // ImportDefinition's parser. `forcedId` empty generates a new id.
+    std::string ImportDefinitionText(const std::string& jsonText, const std::string& forcedId);
 
     void EnsureDirectories();
     void WriteDefaultFieldCatalog();

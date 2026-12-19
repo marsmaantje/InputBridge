@@ -2,6 +2,7 @@
 #include "BuiltinFieldCatalog.h"
 #include "FieldCatalogJson.h"
 #include "ProtocolRegistry.h"
+#include "DefinitionId.h"
 #include "Network/OSCServer.h"
 #include "Utils/XdgDirs.h"
 #include <nlohmann/json.hpp>
@@ -112,6 +113,11 @@ json DefinitionToJson(const ProtocolDefinition& def, const std::vector<FieldDesc
             fj["label"]    = desc->label;
             fj["category"] = desc->category;
             fj["type"]     = (desc->type == FieldType::DigitalButton) ? "digital" : "analog";
+        } else if (!desc && f.hasInlineDef) {
+            // Not in the catalog (yet) but the field carries its own metadata.
+            fj["label"]    = f.inlineLabel;
+            fj["category"] = f.inlineCategory;
+            fj["type"]     = (f.inlineType == FieldType::DigitalButton) ? "digital" : "analog";
         }
 
         fieldsArr.push_back(fj);
@@ -504,11 +510,17 @@ bool ProtocolRegistry::ExportDefinition(const std::string& id, const std::string
 std::string ProtocolRegistry::ImportDefinition(const std::string& path) {
     std::ifstream ifs(path);
     if (!ifs.is_open()) return "";
+    std::stringstream buffer;
+    buffer << ifs.rdbuf();
+    return ImportDefinitionText(buffer.str(), "");
+}
 
+std::string ProtocolRegistry::ImportDefinitionText(const std::string& jsonText, const std::string& forcedId) {
     try {
-        json j = json::parse(ifs);
+        json j = json::parse(jsonText);
         ProtocolDefinition def;
-        def.id = GenerateId(); // Always generate a new ID to avoid conflicts
+        // A new id by default, to avoid conflicts. Profile files keep theirs (see InstallBundledDefinition).
+        def.id = forcedId.empty() ? GenerateId() : forcedId;
         def.name = j.value("name", "Imported Protocol");
 
         std::string ts = j.value("transport", "osc");
@@ -609,6 +621,50 @@ std::string ProtocolRegistry::ImportDefinition(const std::string& path) {
         SaveDefinition(def);
         return def.id;
     } catch (...) { return ""; }
+}
+
+std::string ProtocolRegistry::DefinitionBundleText(const std::string& id, bool portable) const {
+    const ProtocolDefinition* def = FindById(id);
+    if (!def) return "";
+    ProtocolDefinition copy = *def;
+    copy.active = false; // an imported definition never starts running by itself
+    if (portable) copy.oscHost = ProtocolDefinition{}.oscHost;
+    return DefinitionToJson(copy, m_outputFields, m_inputFields).dump();
+}
+
+std::string ProtocolRegistry::InstallBundledDefinition(const std::string& jsonText) {
+    try {
+        json j = json::parse(jsonText);
+        if (!j.is_object()) return "";
+        const std::string id   = j.value("id", "");
+        const std::string name = j.value("name", "Imported Protocol");
+        // The id becomes a file name, and this text came from a file somebody sent.
+        if (!ProtocolDefinitionId::IsSafe(id)) return "";
+        j["active"] = false;
+
+        const auto nameTaken = [&](const std::string& candidate) {
+            return std::any_of(m_definitions.begin(), m_definitions.end(),
+                               [&](const ProtocolDefinition& d) { return d.name == candidate; });
+        };
+        // The loader skips a definition whose name is already in use, so a copy needs its own name.
+        const auto uniqueName = [&]() {
+            std::string candidate = name + " (imported)";
+            for (int n = 2; nameTaken(candidate); ++n) candidate = name + " (imported " + std::to_string(n) + ")";
+            return candidate;
+        };
+
+        if (const ProtocolDefinition* existing = FindById(id)) {
+            ProtocolDefinition probe = *existing;
+            probe.active = false;
+            if (DefinitionToJson(probe, m_outputFields, m_inputFields) == j) return id; // already here
+            j["name"] = uniqueName();
+            return ImportDefinitionText(j.dump(), ""); // other content under the same id: keep both
+        }
+        if (nameTaken(name)) j["name"] = uniqueName();
+        return ImportDefinitionText(j.dump(), id);
+    } catch (...) {
+        return "";
+    }
 }
 
 void ProtocolRegistry::DeleteDefinition(const std::string& id) {

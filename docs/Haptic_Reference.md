@@ -38,3 +38,7 @@ The first argument is always the virtual device id. The `slot` argument is requi
 ## Subchannel paths
 
 `/haptic/<effect>/<slot>` with effect `rumble`, `constant`, `periodic` or `condition` and a non-negative integer slot. The arguments are identical to the fixed path. Use it for hosts that deliver only one message per path per frame (for example Resonite). `/haptic/gain` has no subchannel form.
+
+## Device notes
+
+- **Wii Remote:** Wii rumble is faked by rapidly turning it on and off, so Bluetooth timing issues make it inconsistent.

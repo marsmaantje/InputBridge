@@ -13,12 +13,16 @@
 - Close to tray and Start minimized, with tray switches for the OSC and WebSocket servers.
 - Tray notification when a compatible device connects or disconnects, with a Settings toggle (Linux and Windows; macOS has no backend yet).
 - `Resonite OSC Gamepad` protocol and template, and four portable example mappings for it (Xbox, Steam Controller, HID guitar, Legacy guitar), converted from 0.9.0.
+- The rows of the Digital Output and Button to Analog tables on the Input page light up while their button is held, so a press shows which mappings it feeds.
+- arm64 builds: Linux (Ubuntu and Fedora tarballs, AppImage, Flatpak) and Windows. The macOS build is Apple Silicon. Arch Linux stays x86_64 only (no official arm64 image). The Windows arm64 build is experimental until it has built successfully once.
+- The haptic command reference notes that Wii rumble is faked by rapidly switching it on and off, so Bluetooth timing makes it inconsistent.
 
 ### Changed
 - The Settings page is grouped under headings (Appearance, Window and tray, Devices and input, Files and folders), then Performance and (on Linux) Troubleshooting.
 - The tray's OSC and WebSocket entries are checkbox glyphs (☑ ☐) that line up with the other entries.
 
 ### Fixed
+- An exported profile now carries the protocol definitions it uses, and importing it installs them and points the profile at them. Before, the file only named them, so a profile shared to another PC pointed at protocols that did not exist there. An imported definition never overwrites one you already have: the same definition is reused, a different one under the same id is added as a renamed copy.
 - Showing the window from the tray no longer resets it: a maximized (or fullscreen) window comes back maximized (or fullscreen), a normal window keeps its size and position. `SDL_RestoreWindow` was called on every show, which un-maximizes a maximized window; it is now only called for a minimized one.
 - Choosing `None` as a protocol now reaches the server, so a later save no longer restores the old one.
 

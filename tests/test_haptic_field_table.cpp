@@ -80,6 +80,15 @@ TEST(HapticFieldTable, RumbleExample) {
               "oscsend localhost 9068 /haptic/rumble iiffi 0 0 0.5 0.5 200");
 }
 
+TEST(HapticFieldTable, WiiRumbleNoteIsInTheReference) {
+    const std::string md = GenerateMarkdown();
+    EXPECT_NE(md.find("Wii rumble is faked by rapidly turning it on and off, so Bluetooth timing issues make it inconsistent."),
+              std::string::npos);
+    bool inTable = false;
+    for (const DeviceNote& n : kDeviceNotes) inTable |= std::string(n.device) == "Wii Remote";
+    EXPECT_TRUE(inTable);
+}
+
 TEST(HapticFieldTable, GeneratedMarkdownMatchesCommittedCopy) {
     const std::string path = std::string(IB_SOURCE_DIR) + "/docs/Haptic_Reference.md";
     const std::string generated = GenerateMarkdown();
