@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
 project(InputBridge VERSION 0.14.0)
-# project() accepts numbers only, so the pre-release tag is kept separately.
-set(INPUTBRIDGE_VERSION_SUFFIX "-beta")
+# project() accepts numbers only, so a pre-release tag is kept separately.
+# Empty for a final release, "-beta" (or "-rc") for a pre-release.
+set(INPUTBRIDGE_VERSION_SUFFIX "")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -739,6 +740,9 @@ include(CPack)
 # Or set "cmake.configureArgs": ["-DBUILD_TESTS=ON"] in VS Code settings.json
 option(BUILD_TESTS "Build unit tests" OFF)
 if(BUILD_TESTS)
+    # Coverage flags apply to the test targets only (they compile the project sources
+    # directly), so SDL, liblo and the other libraries stay uninstrumented.
+    include(cmake/Coverage.cmake)
     include(CTest)
     add_subdirectory(tests)
 endif()

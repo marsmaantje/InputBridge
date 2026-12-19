@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.0 (unreleased)
+## 0.14.0 (2026-12-20)
 
 ### Added
 - Undo and redo for mappings, haptic targets, protocol selection and the protocol editor (`Ctrl+Z`, `Ctrl+Y` or `Ctrl+Shift+Z`; `Cmd` on macOS).
@@ -10,6 +10,7 @@
 - Haptic command reference, and a Diagnostics page for OSC and WebSocket.
 - Input display styles (Icon, Mapping name, SDL name) with tooltips.
 - Application icon.
+- Test coverage reports for SonarQube (`ENABLE_COVERAGE` and the `coverage` target, with `sonar-project.properties` pointing at the reports).
 - Close to tray and Start minimized, with tray switches for the OSC and WebSocket servers.
 - Tray notification when a compatible device connects or disconnects, with a Settings toggle (Linux and Windows; macOS has no backend yet).
 - `Resonite OSC Gamepad` protocol and template, and four portable example mappings for it (Xbox, Steam Controller, HID guitar, Legacy guitar), converted from 0.9.0.

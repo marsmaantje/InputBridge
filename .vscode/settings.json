@@ -11,5 +11,14 @@
         }
     ],
     "testMate.cpp.log.logpanel": true,
-    "dotrush.roslyn.projectOrSolutionFiles": []
+    "dotrush.roslyn.projectOrSolutionFiles": [],
+    "sonarlint.connectedMode.project": {
+        "connectionId": "http-localhost-9000-",
+        "projectKey": "InputBridge"
+    },
+    "coverage-gutters.coverageFileNames": [
+        "cobertura.xml"
+    ],
+    "coverage-gutters.coverageBaseDir": "build-cov/coverage",
+    "coverage-gutters.showLineCoverage": true
 }

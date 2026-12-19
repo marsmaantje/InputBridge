@@ -732,7 +732,7 @@ Feedback 20, for 0.14.0. It shares the icon work of stage 8 and touches the main
   - KDE Plasma: hosts tray icons natively (StatusNotifierItem). Try on both X11 and Wayland sessions, including left click and the menu.
   - Other Linux desktops: XFCE, Cinnamon, MATE and LXQt host tray icons, GNOME has none without the AppIndicator extension, so there the fallback applies and the README says so. Check what SDL needs at run time on Linux (libraries, D-Bus) and document it.
   - Flatpak: the manifest probably needs access to the status notifier service (`--talk-name=org.kde.StatusNotifierWatcher`) for the icon to appear outside the sandbox, AppImage depends on the host.
-  - Windows: notification area (the icon may sit in the overflow menu until the user pins it).
+  - [x]  Windows: notification area (the icon may sit in the overflow menu until the user pins it).
   - macOS: the menu bar, the supplied icon is white on a black square, so make a monochrome variant (macOS tints template images) or check that SDL's tray draws it acceptably.
 - [x] Added later (18 December, see 4ag): a tray notification when a compatible device connects, Linux only for now.
 

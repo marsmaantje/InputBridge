@@ -158,5 +158,10 @@ cmake --build build
 | `ENABLE_WEBSOCKETS`      | ON      | WebSocket server    |
 | `ENABLE_OSC`             | ON      | OSC server          |
 | `BUILD_TESTS`            | OFF     | Google Test suite   |
+| `ENABLE_COVERAGE`        | OFF     | Test coverage (GCC/Clang, needs `BUILD_TESTS`) |
+
+**Tests and coverage:** run the tests with `cmake -B build -DBUILD_TESTS=ON && cmake --build build && ctest --test-dir build`. For a coverage report, install [gcovr](https://gcovr.com) (`pipx install gcovr`, or your distro's package), configure with `-DBUILD_TESTS=ON -DENABLE_COVERAGE=ON -DCMAKE_BUILD_TYPE=Debug`, build, then run `cmake --build build --target coverage`. The reports are written to `build/coverage/`: `html/index.html`, `sonarqube.xml` (SonarQube generic format) and `cobertura.xml` (for sonar-cxx). `sonar-project.properties` points at them.
+
+In VS Code, run the task **Coverage: run tests and write reports** (Terminal > Run Task). It uses its own `build-cov` directory, so the normal build is untouched, and writes `build-cov/coverage/`. **Coverage: open HTML report** opens the result, and the recommended Coverage Gutters extension shows covered lines in the editor. On GitHub, the `run-tests` job runs the tests with coverage on every pull request and every push to `main` or `master`, and uploads the reports as the `coverage-report` artifact (Linux x64).
 
 Platform-specific dependency lists and packaging instructions are in the [Building from Source](../../wiki/Building-from-Source) wiki page.

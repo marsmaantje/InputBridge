@@ -43,6 +43,7 @@
 # CMake build directories
 /build/
 /build_*/
+/build-*/
 /out/
 /output/
 .cache/
@@ -67,3 +68,11 @@ Thumbs.db
 
 # temp files
 /backups/
+
+# sonar-cxx generated files
+build/coverage/
+.scannerwork/
+
+# agentic files, we don't any users to upload these files to the repo
+AGENTS.md
+.opencode/

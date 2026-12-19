@@ -17,6 +17,73 @@
             },
             "problemMatcher": "$gcc",
             "detail": "Builds the project using CMake"
+        },
+        {
+            "label": "Coverage: configure",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "-B",
+                "${workspaceFolder}/build-cov",
+                "-DBUILD_TESTS=ON",
+                "-DENABLE_COVERAGE=ON",
+                "-DCMAKE_BUILD_TYPE=Debug"
+            ],
+            "problemMatcher": [],
+            "detail": "Separate build directory (build-cov) with instrumented tests, so the normal build stays untouched"
+        },
+        {
+            "label": "Coverage: build",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "${workspaceFolder}/build-cov",
+                "--config",
+                "Debug"
+            ],
+            "dependsOn": [
+                "Coverage: configure"
+            ],
+            "problemMatcher": "$gcc",
+            "detail": "Builds the instrumented tests"
+        },
+        {
+            "label": "Coverage: run tests and write reports",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "${workspaceFolder}/build-cov",
+                "--config",
+                "Debug",
+                "--target",
+                "coverage"
+            ],
+            "dependsOn": [
+                "Coverage: build"
+            ],
+            "problemMatcher": [],
+            "detail": "Runs ctest, then gcovr (needs gcovr on PATH). Reports go to build-cov/coverage/"
+        },
+        {
+            "label": "Coverage: open HTML report",
+            "type": "shell",
+            "command": "xdg-open",
+            "args": [
+                "${workspaceFolder}/build-cov/coverage/html/index.html"
+            ],
+            "osx": {
+                "command": "open"
+            },
+            "windows": {
+                "command": "start",
+                "args": [
+                    "\"\"",
+                    "${workspaceFolder}\\build-cov\\coverage\\html\\index.html"
+                ]
+            },
+            "problemMatcher": []
         }
     ]
 }

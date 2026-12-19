@@ -4,6 +4,11 @@ on:
     push:
         tags:
             - "v*"   # fires on v1.0.0, v1.2.3-beta, etc.
+        # Branch pushes and pull requests only run the tests (with coverage), see run-tests.
+        branches:
+            - main
+            - master
+    pull_request:
 
     workflow_dispatch:
         inputs:
@@ -655,7 +660,10 @@ jobs:
                   run_smoke_test: ${{ github.event.inputs.smoke_test }}
 
     run-tests:
-        if: ${{ github.event.inputs.run_tests == 'yes' || github.event.inputs.run_tests == 'only' }}
+        # Runs on pull requests, on pushes to main/master, and on a manual dispatch with run_tests
+        # yes or only. Tag pushes build the release instead and skip it. The build jobs above
+        # stay off for pull requests and branch pushes, their conditions need a tag or a dispatch.
+        if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) || github.event.inputs.run_tests == 'yes' || github.event.inputs.run_tests == 'only' }}
         strategy:
             fail-fast: false
             matrix:
@@ -688,7 +696,7 @@ jobs:
               if: runner.os == 'Linux'
               run: |
                   sudo apt-get update
-                  sudo apt-get install -y build-essential git pkg-config cmake ninja-build libasound2-dev libpulse-dev libaudio-dev libjack-dev libsndio-dev libsamplerate0-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxkbcommon-dev libxinerama-dev libxxf86vm-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev fcitx-libs-dev libpipewire-0.3-dev libwayland-dev libdecor-0-dev libxtst-dev libssl-dev zlib1g-dev libuv1-dev libusb-1.0-0-dev lcov
+                  sudo apt-get install -y build-essential git pkg-config cmake ninja-build libasound2-dev libpulse-dev libaudio-dev libjack-dev libsndio-dev libsamplerate0-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxkbcommon-dev libxinerama-dev libxxf86vm-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev fcitx-libs-dev libpipewire-0.3-dev libwayland-dev libdecor-0-dev libxtst-dev libssl-dev zlib1g-dev libuv1-dev libusb-1.0-0-dev
 
             - name: Fix apt cache permissions
               if: runner.os == 'Linux'
@@ -722,8 +730,8 @@ jobs:
               shell: bash
               run: |
                 declare -a CMAKE_ARGS=("-B" "build" "-G" "Ninja" "-DBUILD_TESTS=ON" "-DCMAKE_BUILD_TYPE=Debug" "-DCMAKE_C_COMPILER_LAUNCHER=ccache" "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache")
-                if [[ "${{ runner.os }}" == "Linux" ]]; then
-                  CMAKE_ARGS+=("-DCMAKE_CXX_FLAGS=--coverage -fprofile-update=atomic" "-DCMAKE_C_FLAGS=--coverage -fprofile-update=atomic")
+                if [[ "${{ runner.os }}" == "Linux" && "${{ runner.arch }}" == "X64" ]]; then
+                  CMAKE_ARGS+=("-DENABLE_COVERAGE=ON")
                 fi
                 cmake "${CMAKE_ARGS[@]}"
 
@@ -743,29 +751,30 @@ jobs:
 
             - name: Publish Test Report
               uses: dorny/test-reporter@v3
+              # A pull request from a fork gets a read-only token and cannot publish a check.
+              continue-on-error: true
               if: always()
               with:
                 name: Test Results (${{ matrix.os }})
                 path: build/test-results.xml
                 reporter: java-junit
 
+            - name: Install gcovr
+              if: runner.os == 'Linux' && runner.arch == 'X64'
+              run: pipx install gcovr
+
             - name: Generate Coverage Report
               if: runner.os == 'Linux' && runner.arch == 'X64'
-              run: |
-                  # lcov 2.x is strict about gcov data that GoogleTest macros
-                  # produce (e.g. TestBody() end-line 8 -> 16), so tolerate
-                  # "inconsistent" and "mismatch" instead of failing the job.
-                  IGN="--ignore-errors mismatch,inconsistent,unused"
-                  lcov --capture $IGN --rc geninfo_unexecuted_blocks=1 --directory build --output-file coverage.info
-                  lcov --remove coverage.info '/usr/*' '*/tests/*' '*/lib/*' $IGN --output-file coverage.info
-                  genhtml coverage.info --ignore-errors inconsistent,mismatch,unmapped --output-directory coverage-report
+              # Writes build/coverage/: html/, sonarqube.xml (SonarQube generic format) and
+              # cobertura.xml (sonar-cxx). The tests already ran in the step above.
+              run: cmake --build build --target coverage-report
 
             - name: Upload Coverage Report
               if: runner.os == 'Linux' && runner.arch == 'X64'
               uses: actions/upload-artifact@v6
               with:
                   name: coverage-report
-                  path: coverage-report
+                  path: build/coverage
     create-release:
         name: Create GitHub Release
         # Only run on tag pushes, not manual dispatches.
