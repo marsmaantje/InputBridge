@@ -150,7 +150,8 @@ std::set<std::string> ProfileGuids(const MappingProfile& p) {
 
 std::filesystem::path TempDir(const std::string& name) {
     auto dir = std::filesystem::temp_directory_path() / ("inputbridge_" + name);
-    std::filesystem::remove_all(dir);
+    std::error_code ec; // a leftover folder must not fail the test before it starts
+    std::filesystem::remove_all(dir, ec);
     std::filesystem::create_directories(dir);
     return dir;
 }
@@ -248,10 +249,16 @@ TEST(ProfileRoundTrip, SurvivesAFileOnDisk) {
         std::ofstream out(path);
         out << written.dump(4);
     }
-    std::ifstream in(path);
-    ASSERT_TRUE(in.good());
-    EXPECT_EQ(SerializeProfile(ParseProfile(json::parse(in))), written);
-    std::filesystem::remove_all(dir);
+    json read;
+    {
+        // Closed before the folder is removed: Windows cannot delete an open file.
+        std::ifstream in(path);
+        ASSERT_TRUE(in.good());
+        read = json::parse(in);
+    }
+    EXPECT_EQ(SerializeProfile(ParseProfile(read)), written);
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
 }
 
 // -- Older and damaged files ------------------------------------------------------
