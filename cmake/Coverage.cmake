@@ -33,11 +33,13 @@ endif()
 add_compile_options(--coverage -fprofile-update=atomic -O0 -g)
 add_link_options(--coverage)
 
+# The targets are always defined. If gcovr is missing at configure time they still exist and
+# fail with "gcovr: command not found" when run, so installing gcovr later needs no re-configure.
 find_program(GCOVR_EXECUTABLE gcovr)
 if(NOT GCOVR_EXECUTABLE)
-    message(WARNING "gcovr not found (pipx install gcovr): tests are instrumented, but the "
-                    "`coverage` and `coverage-report` targets are not available.")
-    return()
+    message(WARNING "gcovr not found (pipx install gcovr). The tests are instrumented and the "
+                    "`coverage` targets exist, but they need gcovr on the PATH when you run them.")
+    set(GCOVR_EXECUTABLE gcovr)
 endif()
 
 set(IB_COVERAGE_DIR "${CMAKE_BINARY_DIR}/coverage")

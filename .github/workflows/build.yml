@@ -726,6 +726,11 @@ jobs:
               with:
                   key: tests-${{ matrix.os }}
 
+            - name: Install gcovr
+              if: runner.os == 'Linux' && runner.arch == 'X64'
+              # Before the configure step, so CMake finds it.
+              run: pipx install gcovr
+
             - name: Configure CMake
               shell: bash
               run: |
@@ -758,10 +763,6 @@ jobs:
                 name: Test Results (${{ matrix.os }})
                 path: build/test-results.xml
                 reporter: java-junit
-
-            - name: Install gcovr
-              if: runner.os == 'Linux' && runner.arch == 'X64'
-              run: pipx install gcovr
 
             - name: Generate Coverage Report
               if: runner.os == 'Linux' && runner.arch == 'X64'
