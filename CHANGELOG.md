@@ -15,7 +15,7 @@
 - Tray notification when a compatible device connects or disconnects, with a Settings toggle (Linux and Windows; macOS has no backend yet).
 - `Resonite OSC Gamepad` protocol and template, and four portable example mappings for it (Xbox, Steam Controller, HID guitar, Legacy guitar), converted from 0.9.0.
 - The rows of the Digital Output and Button to Analog tables on the Input page light up while their button is held, so a press shows which mappings it feeds.
-- arm64 builds: Linux (Ubuntu and Fedora tarballs, AppImage, Flatpak) and Windows. The macOS build is Apple Silicon. Arch Linux stays x86_64 only (no official arm64 image). The Windows arm64 build is experimental until it has built successfully once.
+- arm64 builds: Linux (Ubuntu, Fedora and Arch tarballs, AppImage, Flatpak) and Windows. The macOS build is Apple Silicon. The Arch arm64 build runs on Arch Linux ARM.
 - The haptic command reference notes that Wii rumble is faked by rapidly switching it on and off, so Bluetooth timing makes it inconsistent.
 
 ### Changed
