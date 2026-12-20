@@ -25,7 +25,7 @@ InputBridge reads joystick, gamepad, steering wheel, and flight stick input and 
 
 ## Quick Start
 
-1. **Download** the latest build for your platform from [Releases](../../releases). Windows, Ubuntu, Fedora, AppImage and Flatpak builds come in x86_64 and arm64 (the `-arm64` files); the macOS build is Apple Silicon (arm64).
+1. **Download** the latest build for your platform from [Releases](../../releases). Windows, Ubuntu, Fedora, Arch, AppImage and Flatpak builds come in x86_64 and arm64 (the `-arm64` files); the macOS build is Apple Silicon (arm64).
 2. **Connect** your controller - it appears in the **Devices** tab automatically with matching hardware icons and optional controller-specific input labels.
 3. **Create a protocol** in the **Protocols** tab (or import a template from `protocols/templates/`).
 4. **Configure inputs** in the **Input** tab - map analog, digital, sensor, analog-to-digital, and channel-mixed inputs to protocol fields.

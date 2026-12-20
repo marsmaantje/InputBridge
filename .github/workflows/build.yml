@@ -13,7 +13,7 @@ on:
     workflow_dispatch:
         inputs:
             build_target:
-                description: "Select build target (the Windows, Ubuntu, AppImage, Flatpak and Fedora targets build x86_64 and arm64)"
+                description: "Select build target (the Windows, Ubuntu, AppImage, Flatpak, Fedora and Arch targets build x86_64 and arm64)"
                 required: true
                 type: choice
                 default: "all"
@@ -68,14 +68,11 @@ jobs:
                       runner: windows-2025
                       suffix: ""
                       experimental: false
-                    # Native ARM64 runner (free for public repos). The ARM64 entry is
-                    # experimental until it has built green once: a failure there does not
-                    # fail the workflow or block the release of the other builds. Drop
-                    # `experimental` (set it to false) once it is proven.
+                    # Native ARM64 runner (free for public repos).
                     - arch: arm64
                       runner: windows-11-arm
                       suffix: "-arm64"
-                      experimental: true
+                      experimental: false
         runs-on: ${{ matrix.runner }}
         continue-on-error: ${{ matrix.experimental }}
         steps:
@@ -96,8 +93,8 @@ jobs:
                   arch: ${{ matrix.arch }}
 
             - name: Set up ccache
-              # Not on ARM64: the ccache package is an x64 binary and this keeps the
-              # experimental ARM64 build free of one more thing that can fail.
+              # Not on ARM64: the ccache package is an x64 binary, so the ARM64
+              # build goes without it.
               if: ${{ matrix.arch == 'x64' }}
               uses: hendrikmuhs/ccache-action@v1.2.22
               with:
@@ -619,12 +616,26 @@ jobs:
                   distro_name: Fedora${{ matrix.suffix }}
                   run_smoke_test: ${{ github.event.inputs.smoke_test }}
 
-    # x86_64 only: the official archlinux image has no arm64 variant (Arch Linux ARM is a
-    # separate distribution without a maintained container image), so there is no arm64 job.
     build-arch:
+        name: build-arch (${{ matrix.arch }})
         if: ${{ (startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_target == 'all' || github.event.inputs.build_target == 'arch') && github.event.inputs.run_tests != 'only' }}
-        runs-on: ubuntu-24.04
-        container: archlinux:latest
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - arch: x86_64
+                      runner: ubuntu-24.04
+                      image: archlinux:latest
+                      suffix: ""
+                    # Native arm64 runner (free for public repos). The official archlinux image
+                    # has no arm64 variant, so this one runs Arch Linux ARM (aarch64) in the
+                    # community-maintained menci/archlinuxarm image.
+                    - arch: arm64
+                      runner: ubuntu-24.04-arm
+                      image: menci/archlinuxarm:latest
+                      suffix: "-arm64"
+        runs-on: ${{ matrix.runner }}
+        container: ${{ matrix.image }}
         steps:
             - name: Install Dependencies
               run: pacman -Syu --noconfirm git base-devel cmake ccache libx11 libxrandr libxcursor libxi mesa libxkbcommon wayland systemd-libs alsa-lib pulseaudio libxss libxext libxfixes libxinerama libxxf86vm dbus libdrm libusb libsamplerate libdecor libxtst openssl zlib libuv xorg-server-xvfb
@@ -641,9 +652,9 @@ jobs:
               uses: actions/cache@v5
               with:
                 path: ~/.cache/ccache
-                key: arch-ccache-${{ github.run_id }}
+                key: arch-ccache-${{ matrix.arch }}-${{ github.run_id }}
                 restore-keys: |
-                  arch-ccache-
+                  arch-ccache-${{ matrix.arch }}-
 
             - name: Configure CMake
               run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=OFF -DSDL_STATIC=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -656,7 +667,7 @@ jobs:
 
             - uses: ./.github/actions/package-linux-tarball
               with:
-                  distro_name: Arch
+                  distro_name: Arch${{ matrix.suffix }}
                   run_smoke_test: ${{ github.event.inputs.smoke_test }}
 
     run-tests:
@@ -844,13 +855,12 @@ jobs:
                   cp artifacts/InputBridge-Fedora-arm64/InputBridge-Fedora-arm64.tar.gz \
                      release-assets/InputBridge-Fedora-arm64-${{ github.ref_name }}.tar.gz
 
-                  # Windows arm64 - experimental (see build-windows), so it is only
-                  # released when that build produced an artifact.
-                  if [ -d artifacts/InputBridge-Windows-arm64 ]; then
-                      (cd artifacts/InputBridge-Windows-arm64 && zip -r ../../release-assets/InputBridge-Windows-arm64-${{ github.ref_name }}.zip .)
-                  else
-                      echo "::warning::No Windows arm64 artifact; releasing without it."
-                  fi
+                  # Windows arm64
+                  (cd artifacts/InputBridge-Windows-arm64 && zip -r ../../release-assets/InputBridge-Windows-arm64-${{ github.ref_name }}.zip .)
+
+                  # Arch arm64 tar.gz
+                  cp artifacts/InputBridge-Arch-arm64/InputBridge-Arch-arm64.tar.gz \
+                     release-assets/InputBridge-Arch-arm64-${{ github.ref_name }}.tar.gz
 
                   # Arch tar.gz
                   cp artifacts/InputBridge-Arch/InputBridge-Arch.tar.gz \
