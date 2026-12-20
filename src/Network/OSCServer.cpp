@@ -1,6 +1,8 @@
 #include "App/Log.h"
 #include "Network/OSCServer.h"
 #include "Network/OSCSubchannel.h"
+#include "Network/HapticFieldTable.h"
+#include "Network/NetworkMessageStore.h"
 #include "Network/HapticDispatcher.h"
 #include "Mappers/OutputMapper.h"
 #include "Mappers/InputMapper.h"
@@ -42,7 +44,7 @@ namespace {
     const char* const kDefaultProtocol = "OSC Back Ally Racing";
 
     // OSC Paths for haptic/DualSense fields are now driven dynamically from
-    // the active input ProtocolDefinition - see kFieldHandlerSpecs and
+    // the active input ProtocolDefinition - see HapticFieldTable.h and
     // OSCServer::RebuildInputHandlers() below. The strings there double as
     // the built-in defaults used when no input definition is selected, or
     // when the selected one doesn't mention a given field.
@@ -57,58 +59,65 @@ namespace {
     const char* const kWheelButtons1Path = "/wheel/buttons/1";
     const char* const kWheelButtons2Path = "/wheel/buttons/2";
     const char* const kWheelButtons3Path = "/wheel/buttons/3";
-
-    // One entry per OSC-receivable haptic/DualSense field. fieldId matches
-    // FieldDescriptor::id in the input field catalog (see
-    // ProtocolRegistry.cpp's addIn(...) calls) so RebuildInputHandlers() can
-    // look up each field's *current*, possibly-user-customized oscPath.
-    // defaultPath/typespec double as the fallback used when no input
-    // definition is selected, or the selected one doesn't mention a field.
-    //
-    // Periodic has two entries sharing one fieldId: liblo distinguishes them
-    // by typespec, so both the "with wave_type" and legacy formats stay
-    // addressable on the same (default or user-chosen) path.
-    struct FieldHandlerSpec {
-        const char* fieldId;
-        const char* defaultPath;
-        const char* typespec;
-        OSCServer::HapticEffectKind kind;
-        const char* side; // "left" / "right" / nullptr
-    };
-
-    const FieldHandlerSpec kFieldHandlerSpecs[] = {
-        { "haptic_rumble",    "/haptic/rumble",    "iiffi",      OSCServer::HapticEffectKind::Rumble,   nullptr },
-        { "haptic_constant",  "/haptic/constant",  "iifi",       OSCServer::HapticEffectKind::Constant, nullptr },
-        { "haptic_periodic",  "/haptic/periodic",  "iiififfii",  OSCServer::HapticEffectKind::PeriodicNew,    nullptr },
-        { "haptic_periodic",  "/haptic/periodic",  "iififfii",   OSCServer::HapticEffectKind::PeriodicLegacy, nullptr },
-        { "haptic_condition", "/haptic/condition", "iiiffffffi", OSCServer::HapticEffectKind::Condition, nullptr },
-        { "haptic_gain",      "/haptic/gain",      "ii",         OSCServer::HapticEffectKind::Gain,      nullptr },
-        { "xbox_trigger",     "/haptic/xbox/trigger", "iiii",    OSCServer::HapticEffectKind::XboxTrigger, nullptr },
-
-        { "ds_trigger_left_feedback",   "/haptic/dualsense/trigger/left/feedback",   "iii",     OSCServer::HapticEffectKind::DsFeedback,  "left"  },
-        { "ds_trigger_right_feedback",  "/haptic/dualsense/trigger/right/feedback",  "iii",     OSCServer::HapticEffectKind::DsFeedback,  "right" },
-        { "ds_trigger_left_weapon",     "/haptic/dualsense/trigger/left/weapon",     "iiii",    OSCServer::HapticEffectKind::DsWeapon,    "left"  },
-        { "ds_trigger_right_weapon",    "/haptic/dualsense/trigger/right/weapon",    "iiii",    OSCServer::HapticEffectKind::DsWeapon,    "right" },
-        { "ds_trigger_left_vibration",  "/haptic/dualsense/trigger/left/vibration",  "iiii",    OSCServer::HapticEffectKind::DsVibration, "left"  },
-        { "ds_trigger_right_vibration", "/haptic/dualsense/trigger/right/vibration", "iiii",    OSCServer::HapticEffectKind::DsVibration, "right" },
-        { "ds_trigger_left_slope_feedback",  "/haptic/dualsense/trigger/left/slope_feedback",  "iiiii", OSCServer::HapticEffectKind::DsSlopeFeedback, "left"  },
-        { "ds_trigger_right_slope_feedback", "/haptic/dualsense/trigger/right/slope_feedback", "iiiii", OSCServer::HapticEffectKind::DsSlopeFeedback, "right" },
-        { "ds_trigger_left_multi_position_feedback",  "/haptic/dualsense/trigger/left/multi_position_feedback",  "iiiiiiiiiii", OSCServer::HapticEffectKind::DsMultiPositionFeedback, "left"  },
-        { "ds_trigger_right_multi_position_feedback", "/haptic/dualsense/trigger/right/multi_position_feedback", "iiiiiiiiiii", OSCServer::HapticEffectKind::DsMultiPositionFeedback, "right" },
-        { "ds_trigger_left_multi_position_vibration",  "/haptic/dualsense/trigger/left/multi_position_vibration",  "iiiiiiiiiiii", OSCServer::HapticEffectKind::DsMultiPositionVibration, "left"  },
-        { "ds_trigger_right_multi_position_vibration", "/haptic/dualsense/trigger/right/multi_position_vibration", "iiiiiiiiiiii", OSCServer::HapticEffectKind::DsMultiPositionVibration, "right" },
-        { "ds_trigger_left_bow",        "/haptic/dualsense/trigger/left/bow",        "iiiii",   OSCServer::HapticEffectKind::DsBow,       "left"  },
-        { "ds_trigger_right_bow",       "/haptic/dualsense/trigger/right/bow",       "iiiii",   OSCServer::HapticEffectKind::DsBow,       "right" },
-        { "ds_trigger_left_galloping",  "/haptic/dualsense/trigger/left/galloping",  "iiiiii",  OSCServer::HapticEffectKind::DsGalloping, "left"  },
-        { "ds_trigger_right_galloping", "/haptic/dualsense/trigger/right/galloping", "iiiiii",  OSCServer::HapticEffectKind::DsGalloping, "right" },
-        { "ds_trigger_left_machine",    "/haptic/dualsense/trigger/left/machine",    "iiiiiii", OSCServer::HapticEffectKind::DsMachine,   "left"  },
-        { "ds_trigger_right_machine",   "/haptic/dualsense/trigger/right/machine",   "iiiiiii", OSCServer::HapticEffectKind::DsMachine,   "right" },
-        { "ds_trigger_left_off",        "/haptic/dualsense/trigger/left/off",        "i",       OSCServer::HapticEffectKind::DsOff,       "left"  },
-        { "ds_trigger_right_off",       "/haptic/dualsense/trigger/right/off",       "i",       OSCServer::HapticEffectKind::DsOff,       "right" },
-    };
 }
 
 static std::atomic<bool> s_isDestroyed{false};
+
+// -- Diagnostics capture ----------------------------------------------------
+// One call per received or sent message. While the Diagnostics capture is off
+// (the default) this is a single atomic load and nothing else.
+namespace {
+void CaptureOsc(NetDebug::Direction dir, const std::string& peer, const char* path, const char* types,
+                lo_arg** argv, int argc) {
+    NetDebug::Store& store = NetDebug::Store::Instance();
+    if (!store.IsEnabled() || !path) return;
+
+    NetDebug::Record r;
+    r.transport = NetDebug::Transport::Osc;
+    r.direction = dir;
+    r.peer = peer;
+    r.path = path;
+    r.types = types ? types : "";
+    const int n = types ? static_cast<int>(std::strlen(types)) : 0;
+    for (int i = 0; i < n && i < argc && i < 64; ++i) {
+        char buf[64];
+        switch (types[i]) {
+            case 'i': std::snprintf(buf, sizeof(buf), "%d", argv[i]->i); break;
+            case 'f': std::snprintf(buf, sizeof(buf), "%.4g", static_cast<double>(argv[i]->f)); break;
+            case 'h': std::snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(argv[i]->h)); break;
+            case 'd': std::snprintf(buf, sizeof(buf), "%.6g", argv[i]->d); break;
+            case 's': case 'S': r.args.emplace_back(&argv[i]->s); continue;
+            case 'T': std::snprintf(buf, sizeof(buf), "true"); break;
+            case 'F': std::snprintf(buf, sizeof(buf), "false"); break;
+            case 'N': std::snprintf(buf, sizeof(buf), "nil"); break;
+            default:  std::snprintf(buf, sizeof(buf), "(%c)", types[i]); break;
+        }
+        r.args.emplace_back(buf);
+        if (i == 0 && (types[i] == 'i')) { r.hasFirstInt = true; r.firstInt = argv[i]->i; }
+        if (!r.hasNumber && (types[i] == 'i' || types[i] == 'f' || types[i] == 'T' || types[i] == 'F')) {
+            r.hasNumber = true;
+            r.number = (types[i] == 'i') ? static_cast<float>(argv[i]->i)
+                     : (types[i] == 'f') ? argv[i]->f
+                     : (types[i] == 'T') ? 1.f : 0.f;
+        }
+    }
+    store.Push(r, NetDebug::NowMs());
+}
+
+std::string SenderOf(lo_message msg) {
+    lo_address src = lo_message_get_source(msg);
+    if (!src) return "unknown";
+    const char* host = lo_address_get_hostname(src);
+    const char* port = lo_address_get_port(src);
+    return std::string(host ? host : "?") + ":" + (port ? port : "?");
+}
+
+// Receive side: the sender is looked up only when capture is on.
+void CaptureOscIn(lo_message msg, const char* path, const char* types, lo_arg** argv, int argc) {
+    if (!NetDebug::Store::Instance().IsEnabled()) return;
+    CaptureOsc(NetDebug::Direction::In, SenderOf(msg), path, types, argv, argc);
+}
+} // namespace
 
 OSCServer& OSCServer::GetInstance() {
     static OSCServer instance;
@@ -151,6 +160,8 @@ int OSCServer::dynamic_field_handler(const char* path, const char* types, lo_arg
         auto* ctx = static_cast<FieldHandlerCtx*>(user_data);
         if (!ctx || !ctx->server) return 0;
         OSCServer* server = ctx->server;
+
+        CaptureOscIn(msg, path, types, argv, argc);
 
         OutputMapper* mapper = nullptr;
         {
@@ -251,8 +262,8 @@ void OSCServer::RebuildInputHandlersFor(const std::string& inputDefinitionId) {
     std::lock_guard<std::mutex> lock(m_handlerMutex);
     ClearInputHandlers();
 
-    for (const auto& spec : kFieldHandlerSpecs) {
-        std::string path = spec.defaultPath;
+    for (const auto& spec : HapticFieldTable::kEntries) {
+        std::string path = spec.path;
         bool enabled = true;
 
         if (def) {
@@ -332,6 +343,8 @@ int OSCServer::haptic_subchannel_handler(const char *path, const char *types, lo
         // IProtocol dispatch permanently unreachable for every message that
         // wasn't itself a subchannel path.
         if (!sub.valid) return 1;
+
+        CaptureOscIn(msg, path, types, argv, argc);
 
         // The slot is carried as argv[1] (int), identical to the old fixed paths.
         // The slot in the OSC path (/haptic/<effect>/<N>) is used purely to give
@@ -438,6 +451,8 @@ void OSCServer::Stop() {
     lo_server_thread thread_to_stop = nullptr;
     lo_address address_to_free = nullptr;
     OutputMapper* mapper = nullptr;
+
+    if (m_running && m_stoppingHook) m_stoppingHook(); // before locking: it sends
 
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -619,6 +634,10 @@ void OSCServer::Send(const std::string& path, const char* types, ...) {
         std::string types_str = std::string(types) + "$$";
         lo_message_add_varargs(msg, types_str.c_str(), ap);
     }
+    if (NetDebug::Store::Instance().IsEnabled()) {
+        CaptureOsc(NetDebug::Direction::Out, std::string(m_send_host) + ":" + std::to_string(m_send_port),
+                   path.c_str(), lo_message_get_types(msg), lo_message_get_argv(msg), lo_message_get_argc(msg));
+    }
     int result = lo_send_message(m_send_address, path.c_str(), msg);
     m_isConnected = (result != -1);
     lo_message_free(msg);
@@ -674,6 +693,8 @@ int OSCServer::generic_handler(const char* path, const char* types, lo_arg** arg
     if (s_isDestroyed) return 0;
     auto* server = static_cast<OSCServer*>(user_data);
     if (!server) return 0;
+
+    CaptureOscIn(msg, path, types, argv, argc);
 
     OutputMapper* mapper = nullptr;
     try {

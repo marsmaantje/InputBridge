@@ -39,6 +39,7 @@ class InputMapper {
     using ButtonToDigitalMapping = InputMapping::ButtonToDigitalMapping;
     using AnalogToDigitalMapping = InputMapping::AnalogToDigitalMapping;
     using ChannelMix = InputMapping::ChannelMix;
+    using ConstantMapping = InputMapping::ConstantMapping;
     using MappingProfile = InputMapping::MappingProfile;
 
     static InputMapper& GetInstance();
@@ -52,9 +53,11 @@ class InputMapper {
 
     void DrawContent() { m_UI.DrawContent(); }
     void DrawProfileSelector() { m_UI.DrawProfileSelector(); }
+    void DrawProfileManagement() { m_UI.DrawProfileManagement(); }
     void DrawMappingContent() { m_UI.DrawMappingContent(); }
     void DrawOutputProtocolSelector() { m_UI.DrawOutputProtocolSelector(); }
     void DrawInputProtocolSelector() { m_UI.DrawInputProtocolSelector(); }
+    void DrawUndoControls() { m_UI.DrawUndoControls(); }
 
     bool Update(bool dynamic_rate);
     std::string GetOutputPreview();

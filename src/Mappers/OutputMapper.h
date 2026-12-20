@@ -19,6 +19,9 @@
 // the main thread to ensure safe interaction with underlying devices.
 // -----------------------------------------------------------------------------
 
+#include <functional>
+#include <string>
+#include <utility>
 #include <vector>
 #include <memory>
 #include <mutex>
@@ -70,6 +73,11 @@ public:
     void Update();
 
     void SetActiveHapticTargets(std::vector<HapticTarget>* targets);
+    // Tells the device matching whether the active profile is portable and which
+    // of several identical devices a GUID uses: {portable, slot}.
+    void SetMatchPolicy(std::function<std::pair<bool, int>(const std::string& guid)> policy) {
+        m_matchPolicy = std::move(policy);
+    }
 
     void HandleDeviceConnectionChange();
 
@@ -101,6 +109,7 @@ private:
     const DeviceManager& m_DeviceManager;
 
     std::vector<HapticTarget>* m_active_targets = nullptr;
+    std::function<std::pair<bool, int>(const std::string&)> m_matchPolicy;
 
     std::mutex m_Mutex;
     std::vector<HapticCommand> m_CommandQueue;

@@ -2,6 +2,7 @@
 
 #include "UI/EditableSlider.h"
 #include "UI/FontManager.h"
+#include "UI/InputDisplayStyle.h"
 #include "UI/IconsFontAwesome6.h"
 #include "UI/ThemeManager.h"
 #include "Devices/DeviceManager.h"
@@ -250,110 +251,82 @@ void DrawSettingsContent(float&              user_ui_scale,
                          bool&               disable_keyboard_nav,
                          DeviceManager&      deviceManager,
                          bool&               show_named_inputs,
-                         bool&               show_slider_edit_buttons)
+                         bool&               show_slider_edit_buttons,
+                         TraySettings&       tray)
 {
-    // -- Performance --------------------------------------------------------
-    ImGui::Text("Application average %.3f ms/frame (%.1f FPS)",
-                1000.0f / io.Framerate, io.Framerate);
+    // The page is grouped by what a person is looking for, one heading per
+    // group, the rarely used groups (performance, Linux troubleshooting) last.
 
-    if (ImGui::Checkbox("VSync", &vsync))
-        SDL_SetRenderVSync(renderer, vsync ? 1 : 0);
+    // -- Appearance ---------------------------------------------------------
+    ImGui::SeparatorText("Appearance");
+    ImGui::TextUnformatted("Colour theme");
+
+    ThemeManager& theme   = ThemeManager::GetInstance();
+    const auto&   entries = theme.GetAvailableThemes();
+
+    // Indices: 0 = Default (Dark), 1 = Default (Light), 2+ = file-based themes.
+    int comboIndex;
+    if (theme.HasCustomTheme())
+        comboIndex = theme.GetCurrentEntryIndex() + 2;  // offset past the two built-ins
+    else if (theme.IsDefaultLight())
+        comboIndex = 1;
+    else
+        comboIndex = 0;
+
+    std::vector<const char*> comboItems;
+    comboItems.reserve(entries.size() + 2);
+    comboItems.push_back("Default (Dark)");
+    comboItems.push_back("Default (Light)");
+    for (const auto& e : entries)
+        comboItems.push_back(e.displayName.c_str());
+
+    ImGui::SetNextItemWidth(260.0f);
+    if (ImGui::Combo("##ThemeCombo", &comboIndex,
+                     comboItems.data(), static_cast<int>(comboItems.size()))) {
+        if (comboIndex == 0) {
+            theme.ApplyDefault();
+            theme.SaveToPreferences(prefs);
+            prefs.Save();
+            UpdateUIScale(window, user_ui_scale, user_font_scale,
+                          scale_with_window, initial_width, prefs);
+        } else if (comboIndex == 1) {
+            theme.ApplyDefaultLight();
+            theme.SaveToPreferences(prefs);
+            prefs.Save();
+            UpdateUIScale(window, user_ui_scale, user_font_scale,
+                          scale_with_window, initial_width, prefs);
+        } else {
+            const int entryIdx = comboIndex - 2;
+            if (entryIdx >= 0 && entryIdx < static_cast<int>(entries.size())) {
+                auto result = theme.LoadFromFile(entries[entryIdx].path);
+                if (result.IsOk()) {
+                    theme.SaveToPreferences(prefs);
+                    prefs.Save();
+                    UpdateUIScale(window, user_ui_scale, user_font_scale,
+                                  scale_with_window, initial_width, prefs);
+                }
+                comboIndex = theme.HasCustomTheme()
+                             ? theme.GetCurrentEntryIndex() + 2 : 0;
+            }
+        }
+    }
 
     ImGui::SameLine();
-    {
-        const char* fl = "Framerate Limit";
-        float fw = ImGui::GetContentRegionAvail().x
-                   - ImGui::CalcTextSize(fl).x
-                   - ImGui::GetStyle().ItemInnerSpacing.x;
-        if (fw < 10.0f) fw = 10.0f;
-        ImGui::SetNextItemWidth(fw);
-        ImGui::InputInt(fl, &framerate_limit);
-        if (framerate_limit < 0) framerate_limit = 0;
-    }
-    ImGui::Separator();
-
-    // -- Device Settings ----------------------------------------------------
-    if (ImGui::Checkbox("Battery LED Indicator", &enable_battery_led)) {
-        prefs.SetBool("EnableBatteryLED", enable_battery_led);
-        prefs.Save();
-    }
-
-    int batteryInterval = deviceManager.GetBatteryMonitor().GetUpdateInterval();
-    ImGui::SetNextItemWidth(200.0f);
-    if (UI::SliderInt("Battery Poll Interval (ms)", &batteryInterval, 1000, 60000, "%d",
-                       "How often to query battery status from the OS.\nIncreasing this saves CPU but makes indicators laggier.")) {
-        deviceManager.GetBatteryMonitor().SetUpdateInterval(batteryInterval);
-        prefs.SetInt("BatteryUpdateIntervalMs", batteryInterval);
-        prefs.Save();
-    }
-
-    {
-        bool spaceMouse = deviceManager.IsSpaceMouseEnabled();
-        if (ImGui::Checkbox("3Dconnexion Device Support", &spaceMouse)) {
-            deviceManager.SetSpaceMouseEnabled(spaceMouse);
-            prefs.SetBool("SpaceMouseSupport", spaceMouse);
-            prefs.Save();
-        }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "Reads SpaceNavigator / SpaceMouse devices over shared, read-only HID.\n"
-                "Never writes to the device and never opens it exclusively, so 3DxWare\n"
-                "or spacenavd keep working alongside InputBridge.\n"
-                "Turn off to stop InputBridge from opening these devices at all.\n"
-                "Takes effect immediately; SDL's own generic entry for the device\n"
-                "only returns after an app restart.");
-    }
-
-    if (ImGui::Checkbox("Disable Gamepad / Steering Wheel UI Navigation", &disable_gamepad_nav)) {
-        prefs.SetBool("DisableGamepadNavigation", disable_gamepad_nav);
-        prefs.Save();
-        ImGuiIO& mio = ImGui::GetIO();
-        if (disable_gamepad_nav)
-            mio.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
-        else
-            mio.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
-    }
+    if (ImGui::Button("Refresh"))
+        theme.Refresh();
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "When enabled, gamepad and steering wheel axes/buttons\n"
-            "no longer move focus or activate UI controls.\n"
-            "Device data forwarding and haptics are unaffected.");
+        ImGui::SetTooltip("Rescan the themes/ folder for new .json files");
 
-    if (ImGui::Checkbox("Disable Keyboard UI Navigation", &disable_keyboard_nav)) {
-        prefs.SetBool("DisableKeyboardNavigation", disable_keyboard_nav);
-        prefs.Save();
-        ImGuiIO& mio = ImGui::GetIO();
-        if (disable_keyboard_nav)
-            mio.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
-        else
-            mio.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-    }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "When enabled, keyboard arrow keys, Tab, and Enter\n"
-            "no longer move focus or activate UI controls.\n"
-            "Text input fields are unaffected.");
+    if (entries.empty())
+        ImGui::TextDisabled(
+            "No themes found - place .json files in the themes/ folder");
 
-    if (ImGui::Checkbox("Named Inputs", &show_named_inputs)) {
-        prefs.SetBool("ShowNamedInputs", show_named_inputs);
-        prefs.Save();
+    if (!theme.GetLastError().empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.35f, 0.35f, 1.0f));
+        ImGui::TextWrapped("Error: %s", theme.GetLastError().c_str());
+        ImGui::PopStyleColor();
     }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "Show known input names (Left Stick X, A, D-Pad Up, \xe2\x80\xa6)\n"
-            "with matching controller icons where available.\n"
-            "Applies to the Raw Inputs tab for devices recognised as gamepads by SDL.");
 
-    if (ImGui::Checkbox("Slider Edit Buttons", &show_slider_edit_buttons)) {
-        prefs.SetBool("ShowSliderEditButtons", show_slider_edit_buttons);
-        prefs.Save();
-        UI::SetSliderEditButtonsEnabled(show_slider_edit_buttons);
-    }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "Show a pen button next to sliders for typing an exact value.\n"
-            "Sliders can always be edited this way via Ctrl+Click as well.");
-    ImGui::Separator();
 
     // -- UI Scale controls --------------------------------------------------
     bool changed       = false;
@@ -427,83 +400,129 @@ void DrawSettingsContent(float&              user_ui_scale,
                       scale_with_window, initial_width, prefs);
     }
 
-    // -- Colour Theme dropdown ----------------------------------------------
-    ImGui::Separator();
-    ImGui::Text("Colour Theme");
 
-    ThemeManager& theme   = ThemeManager::GetInstance();
-    const auto&   entries = theme.GetAvailableThemes();
-
-    // Indices: 0 = Default (Dark), 1 = Default (Light), 2+ = file-based themes.
-    int comboIndex;
-    if (theme.HasCustomTheme())
-        comboIndex = theme.GetCurrentEntryIndex() + 2;  // offset past the two built-ins
-    else if (theme.IsDefaultLight())
-        comboIndex = 1;
-    else
-        comboIndex = 0;
-
-    std::vector<const char*> comboItems;
-    comboItems.reserve(entries.size() + 2);
-    comboItems.push_back("Default (Dark)");
-    comboItems.push_back("Default (Light)");
-    for (const auto& e : entries)
-        comboItems.push_back(e.displayName.c_str());
-
-    ImGui::SetNextItemWidth(260.0f);
-    if (ImGui::Combo("##ThemeCombo", &comboIndex,
-                     comboItems.data(), static_cast<int>(comboItems.size()))) {
-        if (comboIndex == 0) {
-            theme.ApplyDefault();
-            theme.SaveToPreferences(prefs);
-            prefs.Save();
-            UpdateUIScale(window, user_ui_scale, user_font_scale,
-                          scale_with_window, initial_width, prefs);
-        } else if (comboIndex == 1) {
-            theme.ApplyDefaultLight();
-            theme.SaveToPreferences(prefs);
-            prefs.Save();
-            UpdateUIScale(window, user_ui_scale, user_font_scale,
-                          scale_with_window, initial_width, prefs);
-        } else {
-            const int entryIdx = comboIndex - 2;
-            if (entryIdx >= 0 && entryIdx < static_cast<int>(entries.size())) {
-                auto result = theme.LoadFromFile(entries[entryIdx].path);
-                if (result.IsOk()) {
-                    theme.SaveToPreferences(prefs);
-                    prefs.Save();
-                    UpdateUIScale(window, user_ui_scale, user_font_scale,
-                                  scale_with_window, initial_width, prefs);
-                }
-                comboIndex = theme.HasCustomTheme()
-                             ? theme.GetCurrentEntryIndex() + 2 : 0;
+    {
+        // How inputs are named: Icon, Mapping name ("Cross") or SDL name ("B0").
+        // The tooltip of every input shows the other forms.
+        InputDisplay::Style& style = InputDisplay::CurrentStyle();
+        ImGui::SetNextItemWidth(180.0f);
+        if (ImGui::BeginCombo("Input Display", InputDisplay::StyleLabel(style))) {
+            for (int i = 0; i < InputDisplay::kStyleCount; ++i) {
+                const auto s = static_cast<InputDisplay::Style>(i);
+                if (ImGui::Selectable(InputDisplay::StyleLabel(s), s == style))
+                    InputDisplay::SetStyle(s); // saved by the hook set in Application
             }
+            ImGui::EndCombo();
         }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(
+                "Icon: controller glyph\nMapping name: e.g. Cross\nSDL name: e.g. B0");
     }
 
-    ImGui::SameLine();
-    if (ImGui::Button("Refresh"))
-        theme.Refresh();
+    if (ImGui::Checkbox("Slider Edit Buttons", &show_slider_edit_buttons)) {
+        prefs.SetBool("ShowSliderEditButtons", show_slider_edit_buttons);
+        prefs.Save();
+        UI::SetSliderEditButtonsEnabled(show_slider_edit_buttons);
+    }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Rescan the themes/ folder for new .json files");
+        ImGui::SetTooltip(
+            "Adds a button for typing exact values.\nCtrl+Click also works.");
 
-    if (entries.empty())
-        ImGui::TextDisabled(
-            "No themes found - place .json files in the themes/ folder");
 
-    if (!theme.GetLastError().empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.35f, 0.35f, 1.0f));
-        ImGui::TextWrapped("Error: %s", theme.GetLastError().c_str());
-        ImGui::PopStyleColor();
+    // -- Window and tray ----------------------------------------------------
+    ImGui::Spacing();
+    ImGui::SeparatorText("Window and tray");
+    if (ImGui::Checkbox("Close to tray", &tray.closeToTray)) {
+        prefs.SetBool("CloseToTray", tray.closeToTray);
+        prefs.Save();
+        tray.changed();
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(
+            "The close button hides InputBridge to the system tray instead of quitting.\n"
+            "Use Quit in the tray menu to exit. The minimize button is not changed.");
+    if (ImGui::Checkbox("Start minimized", &tray.startMinimized)) {
+        prefs.SetBool("StartMinimized", tray.startMinimized);
+        prefs.Save();
+        tray.changed();
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Start with the window hidden in the system tray.");
+    if (ImGui::Checkbox("Notify when devices connect or disconnect", &tray.notifyDevices)) {
+        prefs.SetBool("NotifyDeviceChanges", tray.notifyDevices);
+        prefs.Save();
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(
+            "Shows a desktop notification when a controller, Wii Remote or 3Dconnexion device\n"
+            "connects or disconnects. Only while the tray icon exists (Close to tray or\n"
+            "Start minimized is on). Linux and Windows.");
+    if (!tray.error.empty())
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", tray.error.c_str());
+
+    // -- Devices and input --------------------------------------------------
+    ImGui::Spacing();
+    ImGui::SeparatorText("Devices and input");
+    if (ImGui::Checkbox("Battery LED Indicator", &enable_battery_led)) {
+        prefs.SetBool("EnableBatteryLED", enable_battery_led);
+        prefs.Save();
     }
 
-    
+    int batteryInterval = deviceManager.GetBatteryMonitor().GetUpdateInterval();
+    ImGui::SetNextItemWidth(200.0f);
+    if (UI::SliderInt("Battery Poll Interval (ms)", &batteryInterval, 1000, 60000, "%d",
+                       "How often to query battery status from the OS.\nIncreasing this saves CPU but makes indicators laggier.")) {
+        deviceManager.GetBatteryMonitor().SetUpdateInterval(batteryInterval);
+        prefs.SetInt("BatteryUpdateIntervalMs", batteryInterval);
+        prefs.Save();
+    }
+
+    {
+        bool spaceMouse = deviceManager.IsSpaceMouseEnabled();
+        if (ImGui::Checkbox("3Dconnexion Device Support", &spaceMouse)) {
+            deviceManager.SetSpaceMouseEnabled(spaceMouse);
+            prefs.SetBool("SpaceMouseSupport", spaceMouse);
+            prefs.Save();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(
+                "Read-only SpaceMouse support; works with 3DxWare and spacenavd.\nAfter turning off, restart to restore the generic device.");
+    }
+
+    if (ImGui::Checkbox("Disable Gamepad / Steering Wheel UI Navigation", &disable_gamepad_nav)) {
+        prefs.SetBool("DisableGamepadNavigation", disable_gamepad_nav);
+        prefs.Save();
+        ImGuiIO& mio = ImGui::GetIO();
+        if (disable_gamepad_nav)
+            mio.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+        else
+            mio.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(
+            "Stop controllers from navigating the UI.");
+
+    if (ImGui::Checkbox("Disable Keyboard UI Navigation", &disable_keyboard_nav)) {
+        prefs.SetBool("DisableKeyboardNavigation", disable_keyboard_nav);
+        prefs.Save();
+        ImGuiIO& mio = ImGui::GetIO();
+        if (disable_keyboard_nav)
+            mio.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
+        else
+            mio.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(
+            "Stop arrows, Tab and Enter from navigating the UI.");
+
+
+    // -- Files and folders --------------------------------------------------
+    ImGui::Spacing();
+    ImGui::SeparatorText("Files and folders");
     // -- External Folders ---------------------------------------------------
     // One button per folder InputBridge reads/writes outside of itself, so
     // users can find, back up, or hand-edit files without hunting through
     // platform-specific config/data locations.
-    ImGui::Separator();
-    ImGui::Text("External Folders");
 
     struct FolderEntry {
         const char* label;
@@ -557,6 +576,28 @@ void DrawSettingsContent(float&              user_ui_scale,
         ImGui::PopStyleColor();
     }
 
+
+    // -- Performance --------------------------------------------------------
+    ImGui::Spacing();
+    ImGui::SeparatorText("Performance");
+    ImGui::Text("Application average %.3f ms/frame (%.1f FPS)",
+                1000.0f / io.Framerate, io.Framerate);
+
+    if (ImGui::Checkbox("VSync", &vsync))
+        SDL_SetRenderVSync(renderer, vsync ? 1 : 0);
+
+    ImGui::SameLine();
+    {
+        const char* fl = "Framerate Limit";
+        float fw = ImGui::GetContentRegionAvail().x
+                   - ImGui::CalcTextSize(fl).x
+                   - ImGui::GetStyle().ItemInnerSpacing.x;
+        if (fw < 10.0f) fw = 10.0f;
+        ImGui::SetNextItemWidth(fw);
+        ImGui::InputInt(fl, &framerate_limit);
+        if (framerate_limit < 0) framerate_limit = 0;
+    }
+
 #if defined(__linux__)
     // -- Linux Permissions ---------------------------------------------
     // The Devices tab only ever offers to *install* the udev rule, and
@@ -567,16 +608,15 @@ void DrawSettingsContent(float&              user_ui_scale,
     {
         using InputBridge::Wiimote::LinuxUdevInstaller;
 
-        ImGui::Separator();
-        ImGui::Text("Linux Permissions");
+        ImGui::Spacing();
+        ImGui::SeparatorText("Troubleshooting");
+        s_UdevInstallJob.Poll();
+        s_UdevRemoveJob.Poll();
         ImGui::TextWrapped(
             "Controls the udev rule that lets InputBridge open a Wii Remote / "
             "Balance Board's hidraw device without root - needed when it's "
             "connected through a USB Bluetooth dongle. Both actions prompt "
             "for authentication via pkexec.");
-
-        s_UdevInstallJob.Poll();
-        s_UdevRemoveJob.Poll();
 
         const bool pkexec_available = LinuxUdevInstaller::IsPkexecAvailable();
         const bool any_running = s_UdevInstallJob.IsRunning() || s_UdevRemoveJob.IsRunning();
@@ -600,8 +640,6 @@ void DrawSettingsContent(float&              user_ui_scale,
             ImGui::TextDisabled("Waiting for authentication...");
         }
 
-        DrawUdevResultModal();
-
         // -- Diagnostics --------------------------------------------------
         // Separate from Install/Remove above: those two change system
         // state and need pkexec, this only ever reads things, so it stays
@@ -611,6 +649,7 @@ void DrawSettingsContent(float&              user_ui_scale,
             s_DiagnosticsResults = InputBridge::Wiimote::WiimoteLinuxDiagnostics::RunAll();
             s_ShouldOpenDiagnosticsModal = true;
         }
+        DrawUdevResultModal();
         DrawDiagnosticsModal();
     }
 #endif // __linux__

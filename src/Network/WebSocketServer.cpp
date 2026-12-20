@@ -8,6 +8,8 @@
 #include "Protocols/ProtocolManager.h"
 #include "Protocols/ProtocolRegistry.h"
 #include "HapticParser.h"
+#include "Network/NetworkMessageStore.h"
+#include "Network/WebSocketPayload.h"
 #include "imgui.h"
 #include <deque>
 #include <map>
@@ -16,6 +18,34 @@
 #include <thread>
 
 namespace {
+    // Diagnostics capture for one WebSocket payload. A single call per message;
+    // a no-op (one atomic load) while the capture is off.
+    void CaptureWebSocket(NetDebug::Direction dir, const std::string& peer, std::string_view payload, bool binary) {
+        NetDebug::Store& store = NetDebug::Store::Instance();
+        if (!store.IsEnabled()) return;
+        const uint64_t now = NetDebug::NowMs();
+
+        NetDebug::Record r;
+        r.transport = NetDebug::Transport::WebSocket;
+        r.direction = dir;
+        r.peer = peer;
+        if (binary) {
+            r.path = "(binary)";
+            r.types = "binary";
+            r.args.push_back(std::to_string(payload.size()) + " bytes");
+            store.Push(r, now);
+            return;
+        }
+        for (auto& row : NetDebug::SplitWebSocketPayload(payload)) {
+            r.path = row.path;
+            r.types = row.type;
+            r.args.assign(1, row.value);
+            r.hasNumber = row.hasNumber;
+            r.number = row.number;
+            store.Push(r, now);
+        }
+    }
+
     // Preference Keys
     const char* const kWebSocketSection = "WebSocket";
     const char* const kPortKey = "Port";
@@ -147,17 +177,23 @@ void WebSocketServer::Start(int port) {
                                    std::shared_ptr<IProtocol> protoCopy;
                                    OutputMapper* mapperCopy = nullptr;
                                    bool inputEnabled = true;
+                                   std::string peerIp;
                                    {
                                        std::lock_guard<std::mutex> lock(m_Impl->mutex);
                                        m_Impl->logs.push_back({"Client data: " + std::string(message), false});
                                        if (m_Impl->logs.size() > 100)
                                            m_Impl->logs.pop_front();
                                        m_Impl->lastMessageTime = SDL_GetTicks();
+                                       if (NetDebug::Store::Instance().IsEnabled()) {
+                                           auto cit = m_Impl->clients.find(ws);
+                                           peerIp = (cit != m_Impl->clients.end()) ? cit->second : std::string("unknown");
+                                       }
                                        protoCopy    = m_Impl->protocol;
                                        mapperCopy   = m_OutputMapper;
                                        inputEnabled = m_Impl->inputEnabled;
                                    }
                                    // Mutex is released - do slow work now.
+                                   CaptureWebSocket(NetDebug::Direction::In, peerIp, message, opCode == uWS::OpCode::BINARY);
 
                                    // Skip dispatch when input is disabled.
                                    if (!inputEnabled) return;
@@ -234,6 +270,8 @@ void WebSocketServer::Start(int port) {
 
 void WebSocketServer::Stop() {
     OutputMapper* mapper = nullptr;
+
+    if (m_stoppingHook && IsRunning()) m_stoppingHook(); // before locking: it sends
 
     {
         std::lock_guard<std::mutex> lock(m_Impl->mutex);
@@ -396,6 +434,9 @@ void WebSocketServer::Broadcast(const std::string &msg, uWS::OpCode opCode) {
         for (auto const &[ws, ip] : m_Impl->clients) {
             targets.push_back(ws);
         }
+
+        CaptureWebSocket(NetDebug::Direction::Out, "all clients",
+                         msg, opCode == uWS::OpCode::BINARY);
 
         // Move the actual sending into the uWS Thread via defer
         m_Impl->loop->defer([targets, msg, opCode, this]() {

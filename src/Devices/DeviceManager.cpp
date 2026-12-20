@@ -226,6 +226,11 @@ void DeviceManager::HandleDeviceAdded(SDL_JoystickID instance_id) {
     if (result->haptic) {
         m_HapticDevices[instance_id] = std::move(result->haptic);
     }
+
+    // Bridge joysticks of Wii Remotes and 3D mice and the app's own virtual
+    // devices are virtual: the real device is reported by its own scan.
+    if (m_OnDeviceChanged && !SDL_IsJoystickVirtual(instance_id))
+        m_OnDeviceChanged(m_Devices.back().name, DeviceNotification::Kind::Gamepad, true);
 }
 
 void DeviceManager::HandleDeviceRemoved(SDL_JoystickID instance_id) {
@@ -242,8 +247,10 @@ void DeviceManager::HandleDeviceRemoved(SDL_JoystickID instance_id) {
         m_HapticDevices.erase(haptic_it);
     }
     
-    auto it = std::ranges::remove_if(m_Devices, [instance_id](const DeviceState &dev) {
+    auto it = std::ranges::remove_if(m_Devices, [&](const DeviceState &dev) {
         if (dev.instance_id == instance_id) {
+            if (m_OnDeviceChanged && !SDL_IsJoystickVirtual(instance_id))
+                m_OnDeviceChanged(dev.name, DeviceNotification::Kind::Gamepad, false);
             if (dev.gamepad)
                 SDL_CloseGamepad(dev.gamepad);
             else if (dev.joystick)
@@ -306,7 +313,12 @@ void DeviceManager::ScanWiimotes() {
     const Uint64 now = SDL_GetTicks();
     auto stale_it = std::ranges::remove_if(m_Wiimotes, [&](const auto &dev) {
         const auto &snap = dev->Snapshot();
-        return snap.last_report_ms != 0 && (now - snap.last_report_ms) > kStaleTimeoutMs;
+        const bool stale = snap.last_report_ms != 0 && (now - snap.last_report_ms) > kStaleTimeoutMs;
+        // Report here: the elements after remove_if are moved-from (null).
+        if (stale && m_OnDeviceChanged)
+            m_OnDeviceChanged(snap.is_balance_board ? "Wii Balance Board" : "Wii Remote",
+                              DeviceNotification::Kind::Wiimote, false);
+        return stale;
     });
     if (stale_it.begin() != stale_it.end()) {
         LOG_INFO(kTag, "Wiimote(s) went stale, removing %td", std::distance(stale_it.begin(), stale_it.end()));
@@ -327,7 +339,10 @@ void DeviceManager::ScanWiimotes() {
     auto found = InputBridge::Wiimote::WiimoteManager::Scan(already_open);
     for (auto &dev : found) {
         LOG_INFO(kTag, "Wiimote found: %s", dev->Snapshot().hid_path.c_str());
+        const bool board = dev->Snapshot().is_balance_board;
         m_Wiimotes.push_back(std::move(dev));
+        if (m_OnDeviceChanged)
+            m_OnDeviceChanged(board ? "Wii Balance Board" : "Wii Remote", DeviceNotification::Kind::Wiimote, true);
     }
 }
 
@@ -360,8 +375,11 @@ void DeviceManager::ScanSpaceMice() {
     // reopening a quickly re-plugged device until the following scan.
     // Unlike a Bluetooth Wiimote, an idle 3D mouse sends NO reports, so report
     // staleness must never be used as a disconnect signal here.
-    auto dead = std::ranges::remove_if(m_SpaceMice, [](const auto &dev) {
-        return !dev->Snapshot().connected;
+    auto dead = std::ranges::remove_if(m_SpaceMice, [&](const auto &dev) {
+        const bool isDead = !dev->Snapshot().connected;
+        if (isDead && m_OnDeviceChanged)
+            m_OnDeviceChanged(dev->Snapshot().model.name, DeviceNotification::Kind::SpaceMouse, false);
+        return isDead;
     });
     if (dead.begin() != dead.end()) {
         LOG_INFO(kTag, "3D mouse(s) disconnected: %td", std::distance(dead.begin(), dead.end()));
@@ -379,7 +397,11 @@ void DeviceManager::ScanSpaceMice() {
     // Prune devices that are no longer enumerated (unplugged but never
     // produced a read error).
     auto gone = std::ranges::remove_if(m_SpaceMice, [&](const auto &dev) {
-        return std::ranges::find(result.present_paths, dev->Snapshot().hid_path) == result.present_paths.end();
+        const bool isGone =
+            std::ranges::find(result.present_paths, dev->Snapshot().hid_path) == result.present_paths.end();
+        if (isGone && m_OnDeviceChanged)
+            m_OnDeviceChanged(dev->Snapshot().model.name, DeviceNotification::Kind::SpaceMouse, false);
+        return isGone;
     });
     if (gone.begin() != gone.end()) {
         LOG_INFO(kTag, "3D mouse(s) removed: %td", std::distance(gone.begin(), gone.end()));
@@ -388,7 +410,9 @@ void DeviceManager::ScanSpaceMice() {
     for (auto &dev : result.opened) {
         LOG_INFO(kTag, "3D mouse found: %s (%s)", dev->Snapshot().model.name,
                  dev->Snapshot().hid_path.c_str());
+        const std::string name = dev->Snapshot().model.name;
         m_SpaceMice.push_back(std::move(dev));
+        if (m_OnDeviceChanged) m_OnDeviceChanged(name, DeviceNotification::Kind::SpaceMouse, true);
     }
 }
 

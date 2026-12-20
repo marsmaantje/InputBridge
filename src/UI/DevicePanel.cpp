@@ -60,9 +60,7 @@ static void DrawDeviceSettingsTab(DeviceState&         dev,
         }
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip(
-                "Re-uploads active infinite-duration effects every 30 s.\n"
-                "Required for devices that truncate SDL_HAPTIC_INFINITY to ~65 s\n"
-                "(e.g. Thrustmaster T150). Safe to enable on any device."
+                "Refreshes endless effects every 30 s.\nFor devices that stop them after ~65 s."
             );
         }
         ImGui::Spacing();
@@ -273,11 +271,9 @@ static void DrawDeviceHideControls(DeviceState& dev, DeviceManager& deviceManage
 
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip(
-            "When enabled, this device is hidden from all other applications.\n"
-            "InputBridge can still read it normally.\n"
+            "Hide this device from other apps.\n"
 #ifdef _WIN32
-            "Requires the HidHide driver (https://github.com/nefarius/HidHide).\n"
-            "The hide persists until you uncheck this box or restart the driver."
+            "Needs the HidHide driver.\nStays hidden until unchecked."
 #elif defined(__linux__)
             "Uses an exclusive evdev grab (EVIOCGRAB).\n"
             "The hide is released automatically when InputBridge exits.\n"
@@ -306,9 +302,7 @@ static void DrawDeviceHideControls(DeviceState& dev, DeviceManager& deviceManage
     }
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip(
-            "When enabled, steam.exe is kept in the HidHide allow-list so that\n"
-            "Steam Input (gyro, haptics, etc.) continues to work even while\n"
-            "the device is hidden from every other application."
+            "Lets Steam still see the hidden device."
         );
     }
 #endif

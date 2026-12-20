@@ -1,7 +1,10 @@
+#include "Network/HapticFieldTable.h"
 #include "App/Log.h"
 #include "ProtocolEditorWindow.h"
 #include "ProtocolRegistry.h"
 #include "ProtocolDefinition.h"
+#include "Mappers/InputMapping/FieldUsage.h"
+#include "Mappers/InputMapping/MappingProfileStore.h"
 #include "../Core/UndoRedo.h"
 #include "../Core/BackupManager.h"
 #include "../Core/ProtocolValidator.h"
@@ -14,6 +17,8 @@
 #include <memory>
 #include <string>
 #include <unordered_set>
+#include "FieldOrdering.h"
+#include "RegistryChangeLabel.h"
 #include <vector>
 #include <filesystem>
 #include <fstream>
@@ -646,17 +651,60 @@ static void CloseModalOnEscape() {
         ImGui::CloseCurrentPopup();
 }
 
+void ProtocolEditorWindow::ObserveHistory() {
+    auto& registry = ProtocolRegistry::GetInstance();
+    const bool busy = ImGui::IsAnyItemActive();
+    // Snapshots are only taken after a save, not every frame.
+    if (s_seenLoad != registry.LoadCount() || (!busy && s_seenEdit != registry.EditCount())) {
+        s_snapshot = registry.TakeSnapshot();
+        s_seenLoad = registry.LoadCount();
+        s_seenEdit = registry.EditCount();
+    }
+    s_history.Observe(std::to_string(s_seenLoad), s_snapshot, busy,
+                      [](const ProtocolRegistry::Snapshot& a, const ProtocolRegistry::Snapshot& b) {
+                          return DescribeRegistryChange(a.key, b.key);
+                      });
+}
+
+void ProtocolEditorWindow::StepHistory(bool redo) {
+    const auto state = redo ? s_history.Redo() : s_history.Undo();
+    if (!state) return;
+
+    auto& registry = ProtocolRegistry::GetInstance();
+    auto& defs = registry.GetDefinitions();
+    const std::string selected =
+        s_selectedIndex >= 0 && s_selectedIndex < (int)defs.size() ? defs[s_selectedIndex].id : "";
+    std::vector<std::string> previous;
+    for (const auto& d : defs) previous.push_back(d.id);
+
+    registry.RestoreSnapshot(*state);
+
+    // Keep the same protocol selected; show one the undo brought back.
+    s_selectedIndex = std::min(s_selectedIndex, (int)defs.size() - 1);
+    for (int i = 0; i < (int)defs.size(); ++i)
+        if (defs[i].id == selected) s_selectedIndex = i;
+    for (int i = 0; i < (int)defs.size(); ++i)
+        if (std::find(previous.begin(), previous.end(), defs[i].id) == previous.end()) s_selectedIndex = i;
+
+    // The restore saved files itself; that is not a new edit.
+    s_snapshot = *state;
+    s_seenEdit = registry.EditCount();
+}
+
 void ProtocolEditorWindow::DrawContent() {
     if (!s_settingsLoaded) {
         LoadSettings();
         s_settingsLoaded = true;
     }
 
-    // -- Keyboard Shortcuts ---------------------------------------------------
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z))
-        s_undoManager.Undo();
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y) || ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z))
-        s_undoManager.Redo();
+    // -- History --------------------------------------------------------------
+    ObserveHistory();
+    const bool busy = ImGui::IsAnyItemActive(); // a text box keeps Ctrl+Z
+    if (!busy && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal))
+        StepHistory(false);
+    if (!busy && (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, ImGuiInputFlags_RouteGlobal) ||
+                  ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal)))
+        StepHistory(true);
 
     // Handle drag-and-drop of .json files onto the window
     if (ImGui::BeginDragDropTarget()) {
@@ -693,19 +741,19 @@ void ProtocolEditorWindow::DrawContent() {
 
     const char* modName = ImGui::GetIO().ConfigMacOSXBehaviors ? "Cmd" : "Ctrl";
 
-    const bool canUndo = s_undoManager.CanUndo();
+    const bool canUndo = s_history.CanUndo();
     if (!canUndo) ImGui::BeginDisabled();
-    if (WrapButton("Undo")) s_undoManager.Undo();
+    if (WrapButton("Undo")) StepHistory(false);
     if (!canUndo) ImGui::EndDisabled();
     if (ImGui::IsItemHovered() && canUndo)
-        ImGui::SetTooltip("Undo: %s (%s+Z)", s_undoManager.GetUndoDescription().c_str(), modName);
+        ImGui::SetTooltip("Undo: %s (%s+Z)", s_history.UndoLabel().c_str(), modName);
 
-    const bool canRedo = s_undoManager.CanRedo();
+    const bool canRedo = s_history.CanRedo();
     if (!canRedo) ImGui::BeginDisabled();
-    if (WrapButton("Redo")) s_undoManager.Redo();
+    if (WrapButton("Redo")) StepHistory(true);
     if (!canRedo) ImGui::EndDisabled();
     if (ImGui::IsItemHovered() && canRedo)
-        ImGui::SetTooltip("Redo: %s (%s+Y or %s+Shift+Z)", s_undoManager.GetRedoDescription().c_str(), modName, modName);
+        ImGui::SetTooltip("Redo: %s (%s+Y or %s+Shift+Z)", s_history.RedoLabel().c_str(), modName, modName);
 
     if (WrapButton("Backups...")) s_showBackupModal = true;
 
@@ -749,11 +797,13 @@ void ProtocolEditorWindow::DrawContent() {
     DrawDeleteProtocolModal();
     DrawDuplicateProtocolModal();
     DrawCreateFieldModal();
+    DrawFieldTypeChangeModal();
 
     DrawExportProtocolModal();
     DrawImportProtocolModal();
     DrawRenameCategoryModal();
     DrawDeleteCategoryModal();
+    DrawCreateCategoryModal();
     DrawMergeCategoryModal();
     DrawHideCategoryModal();
     DrawSaveTemplateModal();
@@ -950,8 +1000,7 @@ void ProtocolEditorWindow::DrawEditor() {
         ImGui::SameLine();
         ImGui::TextDisabled("(?)");
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Changing direction clears this protocol's field selection,\n"
-                               "since Send and Receive fields come from separate catalogs.");
+            ImGui::SetTooltip("Changing direction clears the selected fields.");
         }
     }
 
@@ -1027,6 +1076,9 @@ void ProtocolEditorWindow::DrawOutputFieldPicker() {
         s_showCreateFieldModal    = true;
         s_cfIsEditing             = false;
         s_cfIsDuplicate           = false;
+        s_cfIsInput               = false;
+        s_cfEditingIsSystem       = false;
+        s_cfOriginalType          = 0;
         s_cfId[0]                 = '\0';
         s_cfLabel[0]              = '\0';
         std::strncpy(s_cfCategory, "Custom", sizeof(s_cfCategory));
@@ -1037,6 +1089,12 @@ void ProtocolEditorWindow::DrawOutputFieldPicker() {
         s_cfLabelManuallyModified = false;
         s_cfOscManuallyModified   = false;
         s_cfWsManuallyModified    = false;
+    }
+
+    if (WrapButton("Create Category")) {
+        s_showCreateCatModal = true;
+        s_newCatIsInput = false;
+        s_newCatName[0] = '\0';
     }
 
     if (WrapButton("Rename Category")) {
@@ -1074,7 +1132,7 @@ void ProtocolEditorWindow::DrawOutputFieldPicker() {
     ImGui::InputText("##Filter", s_fieldFilter, sizeof(s_fieldFilter));
 
     ImGui::Separator();
-    DrawFieldTable(definition, catalog, isOsc, s_fieldFilter, s_pendingSave);
+    DrawFieldTable(definition, catalog, false, isOsc, s_fieldFilter, s_pendingSave);
 }
 
 void ProtocolEditorWindow::DrawInputFieldPicker() {
@@ -1088,7 +1146,31 @@ void ProtocolEditorWindow::DrawInputFieldPicker() {
 
     ImGui::SeparatorText("Input Fields");
 
-    // Category management for input fields
+    // Field management buttons
+    if (WrapButton("+ Create Field")) {
+        s_showCreateFieldModal    = true;
+        s_cfIsEditing             = false;
+        s_cfIsDuplicate           = false;
+        s_cfIsInput               = true;
+        s_cfEditingIsSystem       = false;
+        s_cfOriginalType          = 0;
+        s_cfId[0]                 = '\0';
+        s_cfLabel[0]              = '\0';
+        std::strncpy(s_cfCategory, "Custom Haptic", sizeof(s_cfCategory));
+        s_cfType                  = 0;
+        std::strncpy(s_cfOsc, "/custom/", sizeof(s_cfOsc));
+        std::strncpy(s_cfWs,  "custom_",  sizeof(s_cfWs));
+        s_cfIdManuallyModified    = false;
+        s_cfLabelManuallyModified = false;
+        s_cfOscManuallyModified   = false;
+        s_cfWsManuallyModified    = false;
+    }
+    if (WrapButton("Create Category")) {
+        s_showCreateCatModal = true;
+        s_newCatIsInput = true;
+        s_newCatName[0] = '\0';
+    }
+
     if (WrapButton("Rename Category")) {
         s_showRenameCatModal = true;
         s_renCatOldName[0] = '\0';
@@ -1118,7 +1200,7 @@ void ProtocolEditorWindow::DrawInputFieldPicker() {
     ImGui::InputText("##Filter", s_fieldFilter, sizeof(s_fieldFilter));
 
     ImGui::Separator();
-    DrawFieldTable(definition, catalog, isOsc, s_fieldFilter, s_pendingSave);
+    DrawFieldTable(definition, catalog, true, isOsc, s_fieldFilter, s_pendingSave);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1127,18 +1209,22 @@ void ProtocolEditorWindow::DrawInputFieldPicker() {
 
 void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                                            const std::vector<FieldDescriptor>& catalog,
+                                           bool isInputCatalog,
                                            bool isOsc,
                                            const char* filter,
                                            bool& pendingSave) {
     // Group fields by category
-    std::vector<std::string> categories;
     auto& registry = ProtocolRegistry::GetInstance();
-    for (const auto& fd : catalog) {
-        if (std::find(categories.begin(), categories.end(), fd.category) == categories.end()) {
-            categories.push_back(fd.category);
-        }
-    }
-    std::sort(categories.begin(), categories.end());
+    const std::vector<std::string> categories = registry.GetCategoryNames(isInputCatalog);
+
+    static bool showOrderNumbers = false;
+    ImGui::Checkbox("Show order numbers", &showOrderNumbers);
+    ImGui::SetItemTooltip("Lower numbers come first. 0 sorts by name, after the numbered ones.");
+    const bool filtering = filter && filter[0];
+
+    // Order changes are applied after the loop, not while it reads the catalog.
+    std::vector<std::pair<std::string, int>> newOrders;
+    std::vector<std::string> newCategoryOrder;
 
     // Draw categorized fields
     bool fieldDeleted = false;
@@ -1162,12 +1248,55 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
         }
 
         if (matchCount == 0) {
-            continue; // Skip empty categories
+            // Show a category that has no fields at all, unless filtering.
+            const bool empty = std::none_of(catalog.begin(), catalog.end(),
+                                            [&](const FieldDescriptor& f) { return f.category == category; });
+            if (empty && (!filter || !filter[0])) ImGui::TextDisabled("%s (empty)", category.c_str());
+            continue;
         }
 
         if (ImGui::TreeNode(category.c_str())) {
-            for (const auto& fd : catalog) {
-                if (fd.category != category || !MatchesFilter(fd, filter)) {
+            std::vector<const FieldDescriptor*> sorted;
+            for (const auto& fd : catalog)
+                if (fd.category == category) sorted.push_back(&fd);
+            std::stable_sort(sorted.begin(), sorted.end(), [](const FieldDescriptor* a, const FieldDescriptor* b) {
+                return FieldOrdering::Before(a->order, a->label, b->order, b->label);
+            });
+            const auto visible = [&](const FieldDescriptor* f) {
+                return std::find(def.excludedFieldIds.begin(), def.excludedFieldIds.end(), f->id) ==
+                       def.excludedFieldIds.end();
+            };
+
+            // Moving rows while some are filtered out would be confusing.
+            ImGui::BeginDisabled(filtering);
+            if (ImGui::SmallButton("A-Z")) {
+                auto byName = sorted;
+                std::stable_sort(byName.begin(), byName.end(), [](const FieldDescriptor* a, const FieldDescriptor* b) {
+                    return FieldOrdering::Before(0, a->label, 0, b->label);
+                });
+                for (size_t i = 0; i < byName.size(); ++i)
+                    newOrders.emplace_back(byName[i]->id, static_cast<int>(i) + 1);
+            }
+            ImGui::SetItemTooltip("Number the fields of this category by name.");
+
+            const size_t at = std::find(categories.begin(), categories.end(), category) - categories.begin();
+            const auto moveCategory = [&](size_t other) {
+                newCategoryOrder = categories;
+                std::swap(newCategoryOrder[at], newCategoryOrder[other]);
+            };
+            ImGui::SameLine();
+            ImGui::BeginDisabled(at == 0);
+            if (ImGui::SmallButton("Category up")) moveCategory(at - 1);
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(at + 1 >= categories.size());
+            if (ImGui::SmallButton("Category down")) moveCategory(at + 1);
+            ImGui::EndDisabled();
+            ImGui::EndDisabled();
+
+            for (size_t row = 0; row < sorted.size(); ++row) {
+                const FieldDescriptor& fd = *sorted[row];
+                if (!MatchesFilter(fd, filter)) {
                     continue;
                 }
                 // Skip fields hidden for this specific protocol.
@@ -1181,6 +1310,33 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                 bool isEnabled = (pf != nullptr && pf->enabled);
 
                 ImGui::PushID(fd.id.c_str());
+
+                // Swap with the nearest visible row above or below, then
+                // number the whole category 1..n.
+                const auto moveRow = [&](int step) {
+                    for (int other = static_cast<int>(row) + step;
+                         other >= 0 && other < static_cast<int>(sorted.size()); other += step) {
+                        if (!visible(sorted[other])) continue;
+                        auto moved = sorted;
+                        std::swap(moved[row], moved[other]);
+                        for (size_t i = 0; i < moved.size(); ++i)
+                            newOrders.emplace_back(moved[i]->id, static_cast<int>(i) + 1);
+                        return;
+                    }
+                };
+                ImGui::BeginDisabled(filtering);
+                if (ImGui::ArrowButton("##up", ImGuiDir_Up)) moveRow(-1);
+                ImGui::SameLine();
+                if (ImGui::ArrowButton("##down", ImGuiDir_Down)) moveRow(1);
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                if (showOrderNumbers) {
+                    int order = fd.order;
+                    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 3.f);
+                    ImGui::InputInt("##order", &order, 0, 0);
+                    if (ImGui::IsItemDeactivatedAfterEdit()) newOrders.emplace_back(fd.id, std::max(order, 0));
+                    ImGui::SameLine();
+                }
 
                 // Enable/disable checkbox
                 if (ImGui::Checkbox("##enabled", &isEnabled)) {
@@ -1207,6 +1363,77 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                     ImGui::SetTooltip("%s", isDigital ? "Digital Button" : "Analog Axis");
                 ImGui::SameLine();
                 ImGui::TextUnformatted(fd.label.c_str());
+
+                const bool overridden = fd.isBuiltIn && registry.IsFieldOverridden(fd.id);
+                if (fd.isSystem) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("[system]");
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("Dispatched by id from code. The path and key can be changed; the id and type cannot, and the field cannot be deleted.");
+                }
+                if (overridden) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("(override)");
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("This shipped field has user changes stored in input_fields.json.");
+                }
+
+                // Edit and Duplicate are on every field row, custom or
+                // shipped, before delete. Editing a shipped field stores an
+                // override; its id (and, for a system field, its type) stays
+                // fixed.
+                ImGui::SameLine();
+                std::string editId = "Edit##edit_" + fd.id;
+                if (ImGui::Button(editId.c_str())) {
+                    s_showCreateFieldModal = true;
+                    s_cfIsEditing         = true;
+                    s_cfIsDuplicate       = false;
+                    s_cfIsInput           = isInputCatalog;
+                    s_cfEditingIsSystem   = fd.isSystem;
+                    s_cfOriginalType      = (fd.type == FieldType::DigitalButton) ? 1 : 0;
+                    std::strncpy(s_cfEditingId, fd.id.c_str(),       sizeof(s_cfEditingId));
+                    std::strncpy(s_cfId,        fd.id.c_str(),       sizeof(s_cfId));
+                    std::strncpy(s_cfLabel,     fd.label.c_str(),    sizeof(s_cfLabel));
+                    std::strncpy(s_cfCategory,  fd.category.c_str(), sizeof(s_cfCategory));
+                    std::strncpy(s_cfOsc,       fd.defaultOscPath.c_str(), sizeof(s_cfOsc));
+                    std::strncpy(s_cfWs,        fd.defaultWsKey.c_str(),   sizeof(s_cfWs));
+                    s_cfType                  = s_cfOriginalType;
+                    s_cfIdManuallyModified    = true;  // Lock ID when editing
+                    s_cfLabelManuallyModified = true;
+                    s_cfOscManuallyModified   = true;  // Preserve existing paths
+                    s_cfWsManuallyModified    = true;
+                }
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip(fd.isBuiltIn
+                        ? "Edit '%s'. A shipped field stores your changes as an override."
+                        : "Edit field '%s'", fd.label.c_str());
+                }
+
+                ImGui::SameLine();
+                std::string dupId = "Dup##dup_" + fd.id;
+                if (ImGui::SmallButton(dupId.c_str())) {
+                    s_showCreateFieldModal = true;
+                    s_cfIsEditing         = false;
+                    s_cfIsDuplicate       = true;
+                    s_cfIsInput           = isInputCatalog;
+                    s_cfEditingIsSystem   = false;
+                    s_cfOriginalType      = 0;
+                    s_cfEditingId[0]      = '\0';
+                    // Pre-fill from the source field; the user must give it a new ID.
+                    std::string newId = fd.id + "_copy";
+                    std::strncpy(s_cfId,       newId.c_str(),        sizeof(s_cfId));
+                    std::strncpy(s_cfLabel,    (fd.label + " Copy").c_str(), sizeof(s_cfLabel));
+                    std::strncpy(s_cfCategory, fd.category.c_str(),  sizeof(s_cfCategory));
+                    std::strncpy(s_cfOsc,      fd.defaultOscPath.c_str(), sizeof(s_cfOsc));
+                    std::strncpy(s_cfWs,       fd.defaultWsKey.c_str(),   sizeof(s_cfWs));
+                    s_cfType                  = (fd.type == FieldType::DigitalButton) ? 1 : 0;
+                    s_cfIdManuallyModified    = true;
+                    s_cfLabelManuallyModified = true;
+                    s_cfOscManuallyModified   = true;
+                    s_cfWsManuallyModified    = true;
+                }
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Duplicate field '%s'", fd.label.c_str());
 
                 if (!fd.isBuiltIn) {
                     ImGui::SameLine();
@@ -1235,48 +1462,20 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                             // exclusion list so it is hidden from the picker.
                             if (pf) {
                                 CreateBackupBeforeOperation("hide field '" + fd.id + "' from protocol");
-                                ProtocolField fieldCopy = *pf;
                                 std::string defId = def.id;
                                 std::string fieldId = fd.id;
-                                s_undoManager.ExecuteCommand(std::make_unique<LambdaCommand>(
-                                    "Hide field '" + fd.label + "' from protocol",
-                                    [&registry, defId, fieldId]() {
-                                        if (auto* d = registry.FindById(defId)) {
-                                            auto it = std::remove_if(d->fields.begin(), d->fields.end(),
-                                                [&](const ProtocolField& f) { return f.fieldId == fieldId; });
-                                            if (it != d->fields.end()) {
-                                                d->fields.erase(it, d->fields.end());
-                                            }
-                                            // Hide from this protocol's picker.
-                                            if (std::find(d->excludedFieldIds.begin(),
-                                                          d->excludedFieldIds.end(),
-                                                          fieldId) == d->excludedFieldIds.end()) {
-                                                d->excludedFieldIds.push_back(fieldId);
-                                            }
-                                            registry.SaveDefinition(*d);
-                                        }
-                                    },
-                                    [&registry, defId, fieldId, fieldCopy]() {
-                                        if (auto* d = registry.FindById(defId)) {
-                                            d->fields.push_back(fieldCopy);
-                                            d->excludedFieldIds.erase(
-                                                std::remove(d->excludedFieldIds.begin(),
-                                                            d->excludedFieldIds.end(), fieldId),
-                                                d->excludedFieldIds.end());
-                                            registry.SaveDefinition(*d);
-                                        }
-                                    }
-                                ));
+                                if (auto* d = registry.FindById(defId)) {
+                                    std::erase_if(d->fields,
+                                                  [&](const ProtocolField& f) { return f.fieldId == fieldId; });
+                                    if (std::find(d->excludedFieldIds.begin(), d->excludedFieldIds.end(), fieldId) ==
+                                        d->excludedFieldIds.end())
+                                        d->excludedFieldIds.push_back(fieldId);
+                                    registry.SaveDefinition(*d);
+                                }
                             }
                         } else {
                             CreateBackupBeforeOperation("delete field '" + fd.id + "'");
-                            std::vector<RemovedProtocolField> removedFields;
-                            for (auto& d : registry.GetDefinitions()) {
-                                for (const auto& f : d.fields) {
-                                    if (f.fieldId == fd.id) removedFields.push_back({d.id, f});
-                                }
-                            }
-                            ExecuteDeleteField(fd, std::move(removedFields));
+                            ExecuteDeleteField(fd.id, isInputCatalog);
                             fieldDeleted = true;
                         }
                     }
@@ -1284,63 +1483,24 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                     if (ImGui::IsItemHovered()) {
                         if (usedElsewhere) {
                             ImGui::SetTooltip(
-                                "'%s' is still used by other protocols.\n"
-                                "It will be hidden from this protocol only.\n"
-                                "To delete it entirely, remove it from all other protocols first.",
+                                "Hides '%s' from this protocol only.\nOther protocols still use it.",
                                 fd.label.c_str());
                         } else {
                             ImGui::SetTooltip(
-                                "Delete custom field '%s' and remove it from the catalog.\n"
-                                "This cannot be undone once saved.",
+                                "Delete '%s' from the catalog.\nPermanent once saved.",
                                 fd.label.c_str());
                         }
                     }
+                }
 
-                    // Edit button
+                if (overridden) {
                     ImGui::SameLine();
-                    std::string editId = "Edit##edit_" + fd.id;
-                    if (ImGui::SmallButton(editId.c_str())) {
-                        s_showCreateFieldModal = true;
-                        s_cfIsEditing         = true;
-                        s_cfIsDuplicate       = false;
-                        std::strncpy(s_cfEditingId, fd.id.c_str(),       sizeof(s_cfEditingId));
-                        std::strncpy(s_cfId,        fd.id.c_str(),       sizeof(s_cfId));
-                        std::strncpy(s_cfLabel,     fd.label.c_str(),    sizeof(s_cfLabel));
-                        std::strncpy(s_cfCategory,  fd.category.c_str(), sizeof(s_cfCategory));
-                        std::strncpy(s_cfOsc,       fd.defaultOscPath.c_str(), sizeof(s_cfOsc));
-                        std::strncpy(s_cfWs,        fd.defaultWsKey.c_str(),   sizeof(s_cfWs));
-                        s_cfType                  = (fd.type == FieldType::DigitalButton) ? 1 : 0;
-                        s_cfIdManuallyModified    = true;  // Lock ID when editing
-                        s_cfLabelManuallyModified = true;
-                        s_cfOscManuallyModified   = true;  // Preserve existing paths
-                        s_cfWsManuallyModified    = true;
-                    }
+                    const std::string restoreId = "Restore default##restore_" + fd.id;
+                    if (ImGui::SmallButton(restoreId.c_str()))
+                        registry.RestoreFieldDefault(fd.id);
                     if (ImGui::IsItemHovered())
-                        ImGui::SetTooltip("Edit field '%s'", fd.label.c_str());
-
-                    // Duplicate button
-                    ImGui::SameLine();
-                    std::string dupId = "Dup##dup_" + fd.id;
-                    if (ImGui::SmallButton(dupId.c_str())) {
-                        s_showCreateFieldModal = true;
-                        s_cfIsEditing         = false;
-                        s_cfIsDuplicate       = true;
-                        s_cfEditingId[0]      = '\0';
-                        // Pre-fill from the source field; the user must give it a new ID.
-                        std::string newId = fd.id + "_copy";
-                        std::strncpy(s_cfId,       newId.c_str(),        sizeof(s_cfId));
-                        std::strncpy(s_cfLabel,    (fd.label + " Copy").c_str(), sizeof(s_cfLabel));
-                        std::strncpy(s_cfCategory, fd.category.c_str(),  sizeof(s_cfCategory));
-                        std::strncpy(s_cfOsc,      fd.defaultOscPath.c_str(), sizeof(s_cfOsc));
-                        std::strncpy(s_cfWs,       fd.defaultWsKey.c_str(),   sizeof(s_cfWs));
-                        s_cfType                  = (fd.type == FieldType::DigitalButton) ? 1 : 0;
-                        s_cfIdManuallyModified    = true;
-                        s_cfLabelManuallyModified = true;
-                        s_cfOscManuallyModified   = true;
-                        s_cfWsManuallyModified    = true;
-                    }
-                    if (ImGui::IsItemHovered())
-                        ImGui::SetTooltip("Duplicate field '%s'", fd.label.c_str());
+                        ImGui::SetTooltip("Discard the changes stored for '%s' and use the shipped values again.",
+                                          fd.label.c_str());
                 }
 
                 // Show override controls if enabled
@@ -1381,6 +1541,14 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                             ImGui::SetTooltip("Revert to the default safe path:\n%s",
                                                fd.defaultOscPath.c_str());
                         }
+
+                        // Haptic fields: what a sender has to put after the path.
+                        for (const auto& entry : HapticFieldTable::kEntries) {
+                            if (entry.legacy || fd.id != entry.fieldId) continue;
+                            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                            ImGui::TextWrapped("Arguments: %s", HapticFieldTable::Signature(entry).c_str());
+                            ImGui::PopStyleColor();
+                        }
                     } else {
                         char keyBuffer[128];
                         std::strncpy(keyBuffer, pf->wsKey.c_str(), sizeof(keyBuffer));
@@ -1403,6 +1571,39 @@ void ProtocolEditorWindow::DrawFieldTable(ProtocolDefinition& def,
                 }
             }
             ImGui::TreePop();
+        }
+    }
+
+    // A deleted row leaves the pointers above stale, so skip in that frame.
+    if (!fieldDeleted && !newOrders.empty()) registry.SetFieldOrders(newOrders, isInputCatalog);
+    if (!newCategoryOrder.empty()) registry.SetCategoryOrder(newCategoryOrder, isInputCatalog);
+
+    // Entries that refer to a field this build does not ship. The definition
+    // keeps them (older builds dropped them silently); the editor shows what
+    // is wrong and offers a one-click remove.
+    std::vector<std::string> missing;
+    for (const auto& f : def.fields) {
+        if (f.fieldId.empty()) continue;
+        bool inCatalog = false;
+        for (const auto& fd : catalog)
+            if (fd.id == f.fieldId) { inCatalog = true; break; }
+        if (!inCatalog) missing.push_back(f.fieldId);
+    }
+    if (!missing.empty()) {
+        ImGui::SeparatorText("Missing fields");
+        ImGui::TextDisabled("These entries refer to fields that are not in the catalog.");
+        for (const auto& id : missing) {
+            ImGui::PushID(("missing_" + id).c_str());
+            ImGui::TextColored(ImVec4(1.f, 0.4f, 0.4f, 1.f), "%s", id.c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Remove")) {
+                def.fields.erase(
+                    std::remove_if(def.fields.begin(), def.fields.end(),
+                                   [&](const ProtocolField& f) { return f.fieldId == id; }),
+                    def.fields.end());
+                pendingSave = true;
+            }
+            ImGui::PopID();
         }
     }
 }
@@ -1581,21 +1782,7 @@ void ProtocolEditorWindow::DrawRenameCategoryModal() {
         CloseModalOnEscape();
         ImGui::Text("Rename a category across all fields");
 
-        // Collect existing categories
-        std::vector<std::string> categories;
-        auto& registry = ProtocolRegistry::GetInstance();
-
-        for (const auto& field : registry.GetOutputFields()) {
-            if (std::find(categories.begin(), categories.end(), field.category) == categories.end()) {
-                categories.push_back(field.category);
-            }
-        }
-        for (const auto& field : registry.GetInputFields()) {
-            if (std::find(categories.begin(), categories.end(), field.category) == categories.end()) {
-                categories.push_back(field.category);
-            }
-        }
-        std::sort(categories.begin(), categories.end());
+        const auto categories = GetAllCategories();
 
         // Category selector
         if (ImGui::BeginCombo("Old Name", s_renCatOldName[0] ? s_renCatOldName : "Select...")) {
@@ -1612,31 +1799,23 @@ void ProtocolEditorWindow::DrawRenameCategoryModal() {
 
         ImGui::Separator();
 
-        bool canRename = (s_renCatOldName[0] != '\0' && s_renCatNewName[0] != '\0');
+        std::string renameError;
+        if (s_renCatOldName[0] && s_renCatNewName[0])
+            renameError = CategoryCatalog::NameError(s_renCatNewName, categories, s_renCatOldName);
+        if (!renameError.empty()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "%s", renameError.c_str());
+        const bool canRename = s_renCatOldName[0] && s_renCatNewName[0] && renameError.empty();
         if (!canRename) {
             ImGui::BeginDisabled();
         }
 
         if (ImGui::Button("Rename", ImVec2(120, 0))) {
-            // Note: const_cast is used here because ProtocolRegistry doesn't provide a non-const accessor
-            auto& outFields = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            for (auto& field : outFields) {
-                if (field.category == s_renCatOldName) {
-                    field.category = s_renCatNewName;
-                }
+            const std::string newName = CategoryCatalog::Trim(s_renCatNewName);
+            if (newName != s_renCatOldName) {
+                CreateBackupBeforeOperation("rename category");
+                ExecuteRenameCategory(s_renCatOldName, newName);
             }
-
-            auto& inFields = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            for (auto& field : inFields) {
-                if (field.category == s_renCatOldName) {
-                    field.category = s_renCatNewName;
-                }
-            }
-
-            registry.SaveFieldCatalog();
             ImGui::CloseCurrentPopup();
         }
-
         if (!canRename) {
             ImGui::EndDisabled();
         }
@@ -1654,93 +1833,81 @@ void ProtocolEditorWindow::DrawDeleteCategoryModal() {
     if (s_showDeleteCatModal) {
         ImGui::OpenPopup("Delete Category##modal");
         s_showDeleteCatModal = false;
+        s_delCatTarget[0] = '\0';
     }
 
     bool open = true;
     if (ImGui::BeginPopupModal("Delete Category##modal", &open, ImGuiWindowFlags_AlwaysAutoResize)) {
         CloseModalOnEscape();
-        ImGui::TextWrapped("Delete a category and all its fields");
-        ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "Warning: This cannot be undone!");
-
-        // Collect existing categories
-        std::vector<std::string> categories;
         auto& registry = ProtocolRegistry::GetInstance();
+        const auto categories = GetAllCategories();
 
-        for (const auto& field : registry.GetOutputFields()) {
-            if (std::find(categories.begin(), categories.end(), field.category) == categories.end()) {
-                categories.push_back(field.category);
-            }
-        }
-        for (const auto& field : registry.GetInputFields()) {
-            if (std::find(categories.begin(), categories.end(), field.category) == categories.end()) {
-                categories.push_back(field.category);
-            }
-        }
-        std::sort(categories.begin(), categories.end());
-
-        // Category selector
         if (ImGui::BeginCombo("Category", s_delCatName[0] ? s_delCatName : "Select...")) {
             for (const auto& category : categories) {
                 if (ImGui::Selectable(category.c_str())) {
-                    std::strncpy(s_delCatName, category.c_str(), sizeof(s_delCatName));
-                    s_delCatName[sizeof(s_delCatName) - 1] = '\0';
+                    std::snprintf(s_delCatName, sizeof(s_delCatName), "%s", category.c_str());
+                    s_delCatTarget[0] = '\0';
                 }
             }
             ImGui::EndCombo();
         }
 
-        // Show field count for selected category
-        if (s_delCatName[0] != '\0') {
-            int fieldCount = 0;
-            for (const auto& field : registry.GetOutputFields()) {
-                if (field.category == s_delCatName) {
-                    fieldCount++;
-                }
+        int fieldCount = 0;
+        for (const auto& f : registry.GetOutputFields()) fieldCount += f.category == s_delCatName;
+        for (const auto& f : registry.GetInputFields())  fieldCount += f.category == s_delCatName;
+
+        if (s_delCatName[0] && fieldCount > 0) {
+            ImGui::Text("Move its %d field(s) to:", fieldCount);
+            if (ImGui::BeginCombo("Target", s_delCatTarget[0] ? s_delCatTarget : "Select...")) {
+                for (const auto& category : categories)
+                    if (category != s_delCatName && ImGui::Selectable(category.c_str()))
+                        std::snprintf(s_delCatTarget, sizeof(s_delCatTarget), "%s", category.c_str());
+                ImGui::EndCombo();
             }
-            for (const auto& field : registry.GetInputFields()) {
-                if (field.category == s_delCatName) {
-                    fieldCount++;
-                }
-            }
-            ImGui::Text("This will delete %d field(s)", fieldCount);
         }
 
         ImGui::Separator();
 
-        bool canDelete = (s_delCatName[0] != '\0');
-        if (!canDelete) {
-            ImGui::BeginDisabled();
-        }
-
+        const bool canDelete = s_delCatName[0] && (fieldCount == 0 || s_delCatTarget[0]);
+        ImGui::BeginDisabled(!canDelete);
         if (ImGui::Button("Delete", ImVec2(120, 0))) {
-            // Delete all fields in this category
-            // Note: const_cast is used here because ProtocolRegistry doesn't provide a non-const accessor
-            auto& outFields = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            outFields.erase(
-                std::remove_if(outFields.begin(), outFields.end(),
-                    [](const FieldDescriptor& fd) { return fd.category == s_delCatName; }),
-                outFields.end()
-            );
-
-            auto& inFields = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            inFields.erase(
-                std::remove_if(inFields.begin(), inFields.end(),
-                    [](const FieldDescriptor& fd) { return fd.category == s_delCatName; }),
-                inFields.end()
-            );
-
-            registry.SaveFieldCatalog();
+            CreateBackupBeforeOperation("delete category");
+            if (fieldCount == 0) registry.RemoveEmptyCategory(s_delCatName);
+            else ExecuteMergeCategories(s_delCatName, s_delCatTarget);
             ImGui::CloseCurrentPopup();
         }
-
-        if (!canDelete) {
-            ImGui::EndDisabled();
-        }
+        ImGui::EndDisabled();
 
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+        if (ImGui::Button("Cancel", ImVec2(120, 0))) ImGui::CloseCurrentPopup();
+
+        ImGui::EndPopup();
+    }
+}
+
+void ProtocolEditorWindow::DrawCreateCategoryModal() {
+    if (s_showCreateCatModal) {
+        ImGui::OpenPopup("Create Category##modal");
+        s_showCreateCatModal = false;
+    }
+
+    bool open = true;
+    if (ImGui::BeginPopupModal("Create Category##modal", &open, ImGuiWindowFlags_AlwaysAutoResize)) {
+        CloseModalOnEscape();
+        auto& registry = ProtocolRegistry::GetInstance();
+        ImGui::InputText("Name", s_newCatName, sizeof(s_newCatName));
+        const std::string error = CategoryCatalog::NameError(s_newCatName, GetAllCategories());
+        if (s_newCatName[0] && !error.empty()) ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "%s", error.c_str());
+
+        ImGui::Separator();
+        ImGui::BeginDisabled(!error.empty());
+        if (ImGui::Button("Create", ImVec2(120, 0))) {
+            registry.CreateCategory(s_newCatName, s_newCatIsInput);
             ImGui::CloseCurrentPopup();
         }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(120, 0))) ImGui::CloseCurrentPopup();
 
         ImGui::EndPopup();
     }
@@ -1794,6 +1961,16 @@ void ProtocolEditorWindow::DrawCreateFieldModal() {
     bool open = true;
     if (ImGui::BeginPopupModal("Create/Edit Field##modal", &open, ImGuiWindowFlags_AlwaysAutoResize)) {
         CloseModalOnEscape();
+
+        // A confirmed type change closes this modal from the confirmation
+        // popup, which sits on top of it for one frame.
+        if (s_closeCreateFieldModal) {
+            s_closeCreateFieldModal = false;
+            ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+            return;
+        }
+
         auto& registry = ProtocolRegistry::GetInstance();
 
         bool idChanged       = false;
@@ -1841,14 +2018,7 @@ void ProtocolEditorWindow::DrawCreateFieldModal() {
         if (idChanged) updatePathDefaults();
 
         // -- Category ------------------------------------------------------
-        std::vector<std::string> categories;
-        for (const auto& f : registry.GetOutputFields())
-            if (std::find(categories.begin(), categories.end(), f.category) == categories.end())
-                categories.push_back(f.category);
-        for (const auto& f : registry.GetInputFields())
-            if (std::find(categories.begin(), categories.end(), f.category) == categories.end())
-                categories.push_back(f.category);
-        std::sort(categories.begin(), categories.end());
+        const auto categories = GetAllCategories();
 
         float btnSize  = ImGui::GetFrameHeight();
         ImGui::AlignTextToFramePadding();
@@ -1881,7 +2051,14 @@ void ProtocolEditorWindow::DrawCreateFieldModal() {
         ImGui::TextUnformatted("Type:");
         if (ImGui::GetContentRegionAvail().x > 300.0f) ImGui::SameLine();
         ImGui::SetNextItemWidth(-FLT_MIN);
+        const bool typeIsFixed = s_cfIsEditing && s_cfEditingIsSystem;
+        if (typeIsFixed) ImGui::BeginDisabled();
         ImGui::Combo("##cfType", &s_cfType, types, 2);
+        if (typeIsFixed) {
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("This field is dispatched by id from code, so its type is fixed.");
+            ImGui::EndDisabled();
+        }
 
         // -- OSC Path ------------------------------------------------------
         ImGui::AlignTextToFramePadding();
@@ -1930,16 +2107,30 @@ void ProtocolEditorWindow::DrawCreateFieldModal() {
             fd.defaultWsKey   = s_cfWs;
             fd.isBuiltIn      = false;
 
-            if (s_cfIsEditing) {
-                registry.UpdateOutputField(s_cfEditingId, fd);
+            if (s_cfIsEditing && s_cfType != s_cfOriginalType) {
+                std::vector<std::string> usages = CollectFieldUsages(s_cfEditingId);
+                if (!usages.empty()) {
+                    // A type change affects everything that refers to the id:
+                    // confirm first and show what will need re-checking.
+                    s_pendingField              = fd;
+                    s_pendingEditingId          = s_cfEditingId;
+                    s_pendingIsInput            = s_cfIsInput;
+                    s_pendingTypeUsages         = std::move(usages);
+                    s_showFieldTypeChangeModal  = true;
+                } else {
+                    ApplyFieldEdit(s_cfEditingId, fd, true, s_cfIsInput);
+                    s_cfIsEditing   = false;
+                    s_cfIsDuplicate = false;
+                    ImGui::CloseCurrentPopup();
+                }
             } else {
-                registry.AddOutputField(fd);
-            }
+                ApplyFieldEdit(s_cfEditingId, fd, s_cfIsEditing, s_cfIsInput);
 
-            // Reset mode flags
-            s_cfIsEditing   = false;
-            s_cfIsDuplicate = false;
-            ImGui::CloseCurrentPopup();
+                // Reset mode flags
+                s_cfIsEditing   = false;
+                s_cfIsDuplicate = false;
+                ImGui::CloseCurrentPopup();
+            }
         }
 
         if (!canSave) ImGui::EndDisabled();
@@ -1948,6 +2139,55 @@ void ProtocolEditorWindow::DrawCreateFieldModal() {
         if (ImGui::Button("Cancel", ImVec2(120, 0))) {
             s_cfIsEditing   = false;
             s_cfIsDuplicate = false;
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+}
+
+void ProtocolEditorWindow::DrawFieldTypeChangeModal() {
+    if (s_showFieldTypeChangeModal) {
+        s_showFieldTypeChangeModal = false;
+        ImGui::OpenPopup("Change Field Type##modal");
+    }
+
+    bool open = true;
+    if (ImGui::BeginPopupModal("Change Field Type##modal", &open,
+                               ImGuiWindowFlags_AlwaysAutoResize)) {
+        CloseModalOnEscape();
+
+        const char* newType = (s_pendingField.type == FieldType::DigitalButton)
+                              ? "Digital Button" : "Analog Axis";
+        ImGui::TextWrapped(
+            "Changing '%s' to %s affects these places that refer to it by id:",
+            s_pendingField.label.c_str(), newType);
+
+        if (!s_pendingTypeUsages.empty()) {
+            ImGui::Spacing();
+            ImGui::BeginChild("##type_usages", ImVec2(440, 150), true);
+            for (const auto& line : s_pendingTypeUsages)
+                ImGui::BulletText("%s", line.c_str());
+            ImGui::EndChild();
+        }
+
+        ImGui::Spacing();
+        ImGui::TextDisabled(
+            "The id does not change, so the references keep working; check ranges, modes and thresholds after the change.");
+
+        ImGui::Separator();
+
+        if (ImGui::Button("Change Type", ImVec2(120, 0))) {
+            ApplyFieldEdit(s_pendingEditingId, s_pendingField, true, s_pendingIsInput);
+            s_cfIsEditing           = false;
+            s_cfIsDuplicate         = false;
+            s_closeCreateFieldModal = true;
+            s_pendingTypeUsages.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(120, 0))) {
+            s_pendingTypeUsages.clear();
             ImGui::CloseCurrentPopup();
         }
 
@@ -2061,17 +2301,7 @@ void ProtocolEditorWindow::DrawImportProtocolModal() {
 // ═══════════════════════════════════════════════════════════════════════════
 
 std::vector<std::string> ProtocolEditorWindow::GetAllCategories() {
-    std::unordered_set<std::string> categorySet;
-    auto& registry = ProtocolRegistry::GetInstance();
-
-    for (const auto& field : registry.GetOutputFields())
-        categorySet.insert(field.category);
-    for (const auto& field : registry.GetInputFields())
-        categorySet.insert(field.category);
-
-    std::vector<std::string> categories(categorySet.begin(), categorySet.end());
-    std::sort(categories.begin(), categories.end());
-    return categories;
+    return ProtocolRegistry::GetInstance().GetAllCategoryNames();
 }
 
 void ProtocolEditorWindow::CreateBackupBeforeOperation(const std::string& operationName) {
@@ -2083,6 +2313,52 @@ void ProtocolEditorWindow::CreateBackupBeforeOperation(const std::string& operat
     std::string defsBackup = s_backupManager.CreateDirectoryBackup(ProtocolRegistry::GetDefsDir());
     if (!defsBackup.empty())
         LOG_INFO(kTag, "Created definitions backup: %s", defsBackup.c_str());
+}
+
+void ProtocolEditorWindow::ApplyFieldEdit(const std::string& originalId,
+                                          const FieldDescriptor& fd,
+                                          bool editing,
+                                          bool isInputCatalog) {
+    auto& registry = ProtocolRegistry::GetInstance();
+    CreateBackupBeforeOperation(editing ? "edit field '" + originalId + "'"
+                                        : "create field '" + fd.id + "'");
+    if (editing) {
+        if (isInputCatalog) registry.UpdateInputField(originalId, fd);
+        else                registry.UpdateOutputField(originalId, fd);
+    } else {
+        if (isInputCatalog) registry.AddInputField(fd);
+        else                registry.AddOutputField(fd);
+    }
+}
+
+std::vector<std::string> ProtocolEditorWindow::CollectFieldUsages(const std::string& fieldId) {
+    std::vector<std::string> lines;
+    auto& registry = ProtocolRegistry::GetInstance();
+
+    for (const auto& def : registry.GetDefinitions()) {
+        bool usesField = false;
+        for (const auto& pf : def.fields) {
+            if (pf.fieldId == fieldId) { usesField = true; break; }
+        }
+        if (usesField)
+            lines.push_back("protocol '" + def.name + "'");
+    }
+
+    const auto profiles = InputMapping::FieldUsage::ScanMappingDirectory(
+        InputMapping::MappingProfileStore::GetMappingsDirectory(), fieldId);
+    for (const auto& profile : profiles) {
+        std::string line = "profile '" + profile.profileName + "'";
+        if (!profile.sections.empty()) {
+            line += " (";
+            for (size_t i = 0; i < profile.sections.size(); ++i) {
+                if (i > 0) line += ", ";
+                line += profile.sections[i];
+            }
+            line += ")";
+        }
+        lines.push_back(std::move(line));
+    }
+    return lines;
 }
 
 bool ProtocolEditorWindow::ValidateAndImportProtocol(const std::string& filePath) {
@@ -2125,125 +2401,24 @@ bool ProtocolEditorWindow::ValidateAndImportProtocol(const std::string& filePath
 // Undo/Redo Command Executors
 // ═══════════════════════════════════════════════════════════════════════════
 
-void ProtocolEditorWindow::ExecuteDeleteField(const FieldDescriptor& fieldToDelete, std::vector<RemovedProtocolField>&& removedFields) {
+void ProtocolEditorWindow::ExecuteDeleteField(const std::string& fieldId, bool isInputCatalog) {
     auto& registry = ProtocolRegistry::GetInstance();
+    const std::string id = fieldId; // the descriptor it came from is about to go
 
-    s_undoManager.ExecuteCommand(std::make_unique<LambdaCommand>(
-        "Delete field '" + fieldToDelete.label + "'",
-        [&registry, id = fieldToDelete.id]() {
-            // Delete from catalog
-            registry.DeleteOutputField(id);
-
-            // Delete from all definitions
-            for (auto& def : registry.GetDefinitions()) {
-                auto& fields = def.fields;
-                auto it = std::remove_if(fields.begin(), fields.end(),
-                    [&](const ProtocolField& pf) { return pf.fieldId == id; });
-                if (it != fields.end()) {
-                    fields.erase(it, fields.end());
-                    registry.SaveDefinition(def);
-                }
-            }
-        },
-        [&registry, fieldToDelete, removedFields = std::move(removedFields)]() {
-            // Restore to catalog
-            registry.AddOutputField(fieldToDelete);
-
-            // Restore to definitions
-            for (const auto& rf : removedFields) {
-                if (auto* def = registry.FindById(rf.defId)) {
-                    def->fields.push_back(rf.field);
-                    registry.SaveDefinition(*def);
-                }
-            }
-        }
-    ));
-}
-
-void ProtocolEditorWindow::ExecuteDeleteCategory(const std::string& categoryName) {
-    auto& registry = ProtocolRegistry::GetInstance();
-
-    // Snapshot deleted fields for undo
-    std::vector<FieldDescriptor> deletedOut, deletedIn;
-    for (const auto& f : registry.GetOutputFields())
-        if (f.category == categoryName) deletedOut.push_back(f);
-    for (const auto& f : registry.GetInputFields())
-        if (f.category == categoryName) deletedIn.push_back(f);
-
-    s_undoManager.ExecuteCommand(std::make_unique<LambdaCommand>(
-        "Delete category '" + categoryName + "'",
-        [categoryName, &registry]() {
-            auto& out = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            out.erase(std::remove_if(out.begin(), out.end(),
-                [&](const FieldDescriptor& f){ return f.category == categoryName; }), out.end());
-            auto& in  = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            in.erase(std::remove_if(in.begin(), in.end(),
-                [&](const FieldDescriptor& f){ return f.category == categoryName; }), in.end());
-            registry.SaveFieldCatalog();
-        },
-        [deletedOut, deletedIn, &registry]() {
-            auto& out = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            for (const auto& f : deletedOut) out.push_back(f);
-            auto& in  = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            for (const auto& f : deletedIn)  in.push_back(f);
-            registry.SaveFieldCatalog();
-        }
-    ));
+    // Delete from the catalog the row came from, then from all definitions.
+    if (isInputCatalog) registry.DeleteInputField(id);
+    else                registry.DeleteOutputField(id);
+    for (auto& def : registry.GetDefinitions())
+        if (std::erase_if(def.fields, [&](const ProtocolField& pf) { return pf.fieldId == id; }))
+            registry.SaveDefinition(def);
 }
 
 void ProtocolEditorWindow::ExecuteRenameCategory(const std::string& oldName, const std::string& newName) {
-    auto& registry = ProtocolRegistry::GetInstance();
-
-    s_undoManager.ExecuteCommand(std::make_unique<LambdaCommand>(
-        "Rename category '" + oldName + "' to '" + newName + "'",
-        [oldName, newName, &registry]() {
-            auto& out = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            for (auto& f : out) if (f.category == oldName) f.category = newName;
-            auto& in  = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            for (auto& f : in)  if (f.category == oldName) f.category = newName;
-            registry.SaveFieldCatalog();
-        },
-        [oldName, newName, &registry]() {
-            auto& out = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            for (auto& f : out) if (f.category == newName) f.category = oldName;
-            auto& in  = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            for (auto& f : in)  if (f.category == newName) f.category = oldName;
-            registry.SaveFieldCatalog();
-        }
-    ));
+    ProtocolRegistry::GetInstance().RenameCategory(oldName, newName);
 }
 
 void ProtocolEditorWindow::ExecuteMergeCategories(const std::string& srcCat, const std::string& tgtCat) {
-    auto& registry = ProtocolRegistry::GetInstance();
-
-    // Snapshot which field IDs were in the source for undo
-    std::vector<std::string> movedOutIds, movedInIds;
-    for (const auto& f : registry.GetOutputFields())
-        if (f.category == srcCat) movedOutIds.push_back(f.id);
-    for (const auto& f : registry.GetInputFields())
-        if (f.category == srcCat) movedInIds.push_back(f.id);
-
-    s_undoManager.ExecuteCommand(std::make_unique<LambdaCommand>(
-        "Merge '" + srcCat + "' into '" + tgtCat + "'",
-        [srcCat, tgtCat, &registry]() {
-            auto& out = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            for (auto& f : out) if (f.category == srcCat) f.category = tgtCat;
-            auto& in  = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            for (auto& f : in)  if (f.category == srcCat) f.category = tgtCat;
-            registry.SaveFieldCatalog();
-        },
-        [srcCat, tgtCat, movedOutIds, movedInIds, &registry]() {
-            auto& out = const_cast<std::vector<FieldDescriptor>&>(registry.GetOutputFields());
-            for (auto& f : out)
-                for (const auto& id : movedOutIds)
-                    if (f.id == id) { f.category = srcCat; break; }
-            auto& in  = const_cast<std::vector<FieldDescriptor>&>(registry.GetInputFields());
-            for (auto& f : in)
-                for (const auto& id : movedInIds)
-                    if (f.id == id) { f.category = srcCat; break; }
-            registry.SaveFieldCatalog();
-        }
-    ));
+    ProtocolRegistry::GetInstance().MergeCategory(srcCat, tgtCat);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2348,11 +2523,7 @@ void ProtocolEditorWindow::DrawHideCategoryModal() {
             bool isOutput = (def.direction == ProtocolDirection::Send);
             const auto& catalog = isOutput ? registry.GetOutputFields()
                                            : registry.GetInputFields();
-            std::vector<std::string> cats;
-            for (const auto& fd : catalog)
-                if (std::find(cats.begin(), cats.end(), fd.category) == cats.end())
-                    cats.push_back(fd.category);
-            std::sort(cats.begin(), cats.end());
+            const std::vector<std::string> cats = registry.GetCategoryNames(!isOutput);
 
             bool changed = false;
             for (const auto& cat : cats) {

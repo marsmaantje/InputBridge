@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
-project(InputBridge VERSION 0.13.0)
+project(InputBridge VERSION 0.14.0)
+# project() accepts numbers only, so a pre-release tag is kept separately.
+# Empty for a final release, "-beta" (or "-rc") for a pre-release.
+set(INPUTBRIDGE_VERSION_SUFFIX "")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -192,8 +195,9 @@ if(ENABLE_WEBSOCKETS)
             endif()
 
             get_filename_component(OPENSSL_LIB_DIR "${OPENSSL_LIB_PATH}" DIRECTORY)
-            find_file(OPENSSL_CRYPTO_DLL NAMES libcrypto-3-x64.dll libcrypto-1_1-x64.dll HINTS "${OPENSSL_LIB_DIR}/../bin" NO_DEFAULT_PATH)
-            find_file(OPENSSL_SSL_DLL NAMES libssl-3-x64.dll libssl-1_1-x64.dll HINTS "${OPENSSL_LIB_DIR}/../bin" NO_DEFAULT_PATH)
+            # The DLL names carry the architecture: -x64 for x64 builds, -arm64 for Windows on ARM.
+            find_file(OPENSSL_CRYPTO_DLL NAMES libcrypto-3-x64.dll libcrypto-3-arm64.dll libcrypto-1_1-x64.dll HINTS "${OPENSSL_LIB_DIR}/../bin" NO_DEFAULT_PATH)
+            find_file(OPENSSL_SSL_DLL NAMES libssl-3-x64.dll libssl-3-arm64.dll libssl-1_1-x64.dll HINTS "${OPENSSL_LIB_DIR}/../bin" NO_DEFAULT_PATH)
             if(OPENSSL_CRYPTO_DLL AND OPENSSL_SSL_DLL)
                 install(FILES ${OPENSSL_CRYPTO_DLL} ${OPENSSL_SSL_DLL} DESTINATION bin)
             endif()
@@ -229,6 +233,24 @@ find_package(Threads REQUIRED)
 #    set(ENABLE_OSC OFF)
 #endif()
 
+# Icon files must exist: fail at configure time, so CI catches a missing one.
+set(IB_ICON_DIR "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons")
+set(IB_ICON_ICO  "${IB_ICON_DIR}/inputbridge.ico")
+set(IB_ICON_ICNS "${IB_ICON_DIR}/inputbridge.icns")
+set(IB_ICON_SVG  "${IB_ICON_DIR}/inputbridge.svg")
+set(IB_ICON_PNG_SIZES 16 24 32 48 64 128 256 512)
+set(IB_ICON_FILES ${IB_ICON_ICO} ${IB_ICON_ICNS} ${IB_ICON_SVG}
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/org.inputbridge.InputBridge.desktop"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/App/WindowIconData.h")
+foreach(size ${IB_ICON_PNG_SIZES})
+    list(APPEND IB_ICON_FILES "${IB_ICON_DIR}/png/${size}x${size}.png")
+endforeach()
+foreach(icon_file ${IB_ICON_FILES})
+    if(NOT EXISTS "${icon_file}")
+        message(FATAL_ERROR "Missing icon file: ${icon_file} (see resources/icons/make_icons.py)")
+    endif()
+endforeach()
+
 # InputBridge Executable
 add_executable(InputBridge
     WIN32 MACOSX_BUNDLE
@@ -236,6 +258,8 @@ add_executable(InputBridge
     src/main.cpp
     # Application lifecycle
     src/App/Application.cpp
+    src/App/TrayIcon.cpp
+    src/App/DesktopNotifier.cpp
     src/App/AppLog.cpp
     # Core utilities
     src/Core/UndoRedo.cpp
@@ -334,6 +358,11 @@ add_executable(InputBridge
     src/UI/ThemeManager.cpp
     src/UI/AboutWindow.cpp
     src/UI/DebugLogPanel.cpp
+    src/UI/HapticReferencePanel.cpp
+    src/UI/DiagnosticsPanel.cpp
+    src/Network/NetworkMessageStore.cpp
+    src/Network/PathClassifier.cpp
+    src/Network/NetworkDebugIndex.cpp
     src/UI/FontManager.cpp
     src/UI/DeviceIconProvider.cpp
     src/UI/DevicePanel.cpp
@@ -371,9 +400,31 @@ if(ENABLE_EXCLUSIVE_INPUT)
     )
 endif()
 
+# Application icon: Windows resource (icon and version info), macOS bundle icon.
+if(WIN32)
+    enable_language(RC)
+    set(IB_VERSION_STRING "${PROJECT_VERSION}${INPUTBRIDGE_VERSION_SUFFIX}")
+    configure_file(resources/windows/InputBridge.rc.in "${CMAKE_BINARY_DIR}/InputBridge.rc" @ONLY)
+    target_sources(InputBridge PRIVATE "${CMAKE_BINARY_DIR}/InputBridge.rc")
+endif()
+if(APPLE)
+    target_sources(InputBridge PRIVATE "${IB_ICON_ICNS}")
+    set_source_files_properties("${IB_ICON_ICNS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_target_properties(InputBridge PROPERTIES MACOSX_BUNDLE_ICON_FILE inputbridge.icns)
+endif()
+
+# MinGW: GCC's <cpuid.h> (pulled in by nlohmann_json) defines a 5-argument __cpuid
+# macro that breaks mingw-w64's <intrin.h> (pulled in by SDL3) when it comes later.
+# Pre-including <intrin.h> declares the function first. Applied to our own
+# target only, so the vendored libraries under lib/ stay untouched.
+if(MINGW)
+    target_compile_options(InputBridge PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include intrin.h>")
+endif()
+
 # Add compile definitions to InputBridge
 target_compile_definitions(InputBridge PRIVATE
-    INPUTBRIDGE_VERSION="${PROJECT_VERSION}"
+    INPUTBRIDGE_VERSION="${PROJECT_VERSION}${INPUTBRIDGE_VERSION_SUFFIX}"
 )
 
 if(WIN32)
@@ -433,8 +484,9 @@ if(WIN32)
         # and CfgMgr32 for device info.  No DirectInput dependency needed.
         target_link_libraries(InputBridge PRIVATE setupapi cfgmgr32)
     endif()
-    # Windows native file dialogs and networking
-    target_link_libraries(InputBridge PRIVATE ws2_32 comdlg32)
+    # Windows native file dialogs and networking; shell32/user32/gdi32 for the
+    # device notification (Shell_NotifyIcon balloon, see DesktopNotifier.cpp)
+    target_link_libraries(InputBridge PRIVATE ws2_32 comdlg32 shell32 user32 gdi32)
 endif()
 
 if(APPLE AND ENABLE_EXCLUSIVE_INPUT)
@@ -542,7 +594,7 @@ else()
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/RemoveFontMapFiles.cmake"
         COMMENT "Removing font map files from build output directory"
     )
-    
+
     # Install the fonts/ folder alongside the binary.
     install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/fonts"
         DESTINATION bin
@@ -606,14 +658,15 @@ else()
 endif()
 
 if(UNIX AND NOT APPLE)
-    # Generate basic desktop file and icon for packaging (Required for AppImage/Flatpak)
-    file(WRITE ${CMAKE_BINARY_DIR}/org.inputbridge.InputBridge.desktop
-        "[Desktop Entry]\nName=InputBridge\nExec=InputBridge\nType=Application\nCategories=Utility;\nIcon=org.inputbridge.InputBridge\n"
-    )
-    install(FILES ${CMAKE_BINARY_DIR}/org.inputbridge.InputBridge.desktop DESTINATION share/applications)
-
-    file(WRITE ${CMAKE_BINARY_DIR}/org.inputbridge.InputBridge.svg "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' fill='#333'/><text x='50%' y='50%' dominant-baseline='middle' text-anchor='middle' fill='white' font-size='10'>IB</text></svg>")
-    install(FILES ${CMAKE_BINARY_DIR}/org.inputbridge.InputBridge.svg DESTINATION share/icons/hicolor/scalable/apps)
+    # Desktop file and icon, named after the Flatpak app id (AppImage and Flatpak need this).
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/resources/org.inputbridge.InputBridge.desktop"
+        DESTINATION share/applications)
+    install(FILES "${IB_ICON_SVG}" RENAME org.inputbridge.InputBridge.svg
+        DESTINATION share/icons/hicolor/scalable/apps)
+    foreach(size ${IB_ICON_PNG_SIZES})
+        install(FILES "${IB_ICON_DIR}/png/${size}x${size}.png" RENAME org.inputbridge.InputBridge.png
+            DESTINATION share/icons/hicolor/${size}x${size}/apps)
+    endforeach()
 
     # Wiimote/Balance Board hidraw permissions (see packaging/linux/README.md).
     # These are host system config, not app payload, so `cmake --install`
@@ -687,6 +740,9 @@ include(CPack)
 # Or set "cmake.configureArgs": ["-DBUILD_TESTS=ON"] in VS Code settings.json
 option(BUILD_TESTS "Build unit tests" OFF)
 if(BUILD_TESTS)
+    # Coverage flags apply to the test targets only (they compile the project sources
+    # directly), so SDL, liblo and the other libraries stay uninstrumented.
+    include(cmake/Coverage.cmake)
     include(CTest)
     add_subdirectory(tests)
 endif()

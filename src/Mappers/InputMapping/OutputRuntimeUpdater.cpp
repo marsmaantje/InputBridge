@@ -1,5 +1,7 @@
+#include <type_traits>
 #include "OutputRuntimeUpdater.h"
 
+#include "ConstantOutputs.h"
 #include "Devices/DeviceManager.h"
 #include "InputSignalProcessing.h"
 #include "Network/OSCServer.h"
@@ -17,23 +19,6 @@ namespace InputMapping {
 
 namespace {
 
-template <typename ButtonMapping>
-bool IsButtonMappingPressed(const ButtonMapping& m, const DeviceManager& dm) {
-    if (m.button_index != -1 || m.hat_index != -1) { // sentinel (< -1) is a gamepad paddle button
-        SDL_Joystick* j = FindJoystick(m.instance_id, dm);
-        if (!j) return false;
-        if (m.button_index != -1) return ReadButtonState(m.instance_id, m.button_index, dm);
-        return (SDL_GetJoystickHat(j, m.hat_index) & m.hat_mask) != 0;
-    }
-    if (m.sensor_channel != InputSource::SensorChannel::None) {
-        InputSource tmp;
-        tmp.instance_id = m.instance_id;
-        tmp.sensorChannel = m.sensor_channel;
-        return ProcessSensor(tmp, dm) > 0.5f;
-    }
-    return false;
-}
-
 bool IsAnalogToDigitalActive(const AnalogToDigitalMapping& am, const DeviceManager& dm) {
     if (am.source.instance_id == 0 && am.source.axisIndex == -1 &&
         am.source.sensorChannel == InputSource::SensorChannel::None)
@@ -43,6 +28,22 @@ bool IsAnalogToDigitalActive(const AnalogToDigitalMapping& am, const DeviceManag
 }
 
 // -- Analog values -----------------------------------------------------------
+
+// Live state of the System constant sources. OSC and WebSocket share one flag:
+// "the server runs" means either transport is up, "a client was seen" means
+// either transport has heard from someone recently (OSC clears its client set
+// on the inactivity timeout, the WebSocket server counts live connections).
+SystemSourceState CurrentSystemSourceState() {
+    auto& osc = OSCServer::GetInstance();
+    bool oscRunning = osc.IsRunning();
+    bool oscClients = osc.HasClients();
+#ifdef ENABLE_WEBSOCKETS
+    auto& ws = WebSocketServer::GetInstance();
+    return {oscRunning || ws.IsRunning(), oscClients || ws.GetClientCount() > 0};
+#else
+    return {oscRunning, oscClients};
+#endif
+}
 
 void ApplyButtonOverrides(const MappingProfile& profile, const DeviceManager& dm,
                            std::map<std::string, float>& analogValues) {
@@ -56,6 +57,8 @@ void ApplyChannelMixes(const MappingProfile& profile, const DeviceManager& dm,
                         std::map<std::string, float>& analogValues) {
     for (const auto& mix : profile.channelMixes) {
         if (mix.target_field_id.empty() || mix.sources.empty()) continue;
+        // An unplugged mix reads 0; leave the constant in place instead.
+        if (HasConstant(profile, mix.target_field_id) && !MixHasConnectedSource(mix)) continue;
         float sum = 0.f;
         for (const auto& ms : mix.sources) sum += ReadInputSourceValue(ms.source, dm) * ms.weight;
         if (mix.clamp_output) sum = std::clamp(sum, -1.f, 1.f);
@@ -63,23 +66,42 @@ void ApplyChannelMixes(const MappingProfile& profile, const DeviceManager& dm,
     }
 }
 
-// Computes every analog output value for the current frame: the base axis
-// mapping, then button-to-analog overrides, then channel mixes (in that
-// priority order, matching the original Update()/GetOutputPreview()). This
-// is identical regardless of whether the result is about to be broadcast or
-// previewed, so both call into this one function.
+// Computes every analog output value for the current frame: the base value
+// (the axis mapping, or a constant when the field has no axis), then
+// button-to-analog overrides, then channel mixes (in that priority order,
+// matching the original Update()/GetOutputPreview()). This is identical
+// regardless of whether the result is about to be broadcast or previewed, so
+// both call into this one function.
 std::map<std::string, float> ComputeAnalogValues(const MappingProfile& profile, const ProtocolDefinition* outDef,
-                                                   const DeviceManager& dm,
+                                                   const DeviceManager& dm, const SystemSourceState& systemState,
                                                    const std::vector<std::string>& genericOutputs) {
     std::map<std::string, float> analogValues;
+    const auto constantBase = [&](const std::string& fieldId) -> float {
+        const ConstantMapping* c = FindConstant(profile, fieldId);
+        return c ? ResolveConstantAnalogValue(*c, systemState) : 0.f;
+    };
     if (outDef) {
         for (auto& [pf, fd] : GetEnabledFields(*outDef, FieldType::AnalogAxis)) {
+            // A map entry alone is not a source: the editor leaves a cleared
+            // source (axis -1, instance 0) behind. Only a bound one counts, so
+            // a constant can fill the field underneath it.
             auto it = profile.outputToInput.find(pf->fieldId);
-            analogValues[pf->fieldId] = it != profile.outputToInput.end() ? ReadInputSourceValue(it->second, dm) : 0.f;
+            const bool hasAxis = it != profile.outputToInput.end() && it->second.instance_id != 0 &&
+                                 (it->second.axisIndex != -1 ||
+                                  it->second.sensorChannel != InputSource::SensorChannel::None);
+            analogValues[pf->fieldId] = hasAxis ? ReadInputSourceValue(it->second, dm) : constantBase(pf->fieldId);
         }
     } else {
         for (const auto& name : genericOutputs) analogValues[name] = 0.f;
         for (const auto& [k, src] : profile.outputToInput) analogValues[k] = ReadInputSourceValue(src, dm);
+        // Legacy mode: a constant is a default for a name with no bound axis.
+        // Only names that are already sent are touched, so a profile edited
+        // under a protocol definition adds no stray keys here.
+        for (const auto& c : profile.constantMappings) {
+            if (c.target_field_id.empty() || HasBoundAnalogInput(profile, c.target_field_id)) continue;
+            if (analogValues.count(c.target_field_id))
+                analogValues[c.target_field_id] = ResolveConstantAnalogValue(c, systemState);
+        }
     }
     ApplyButtonOverrides(profile, dm, analogValues);
     ApplyChannelMixes(profile, dm, analogValues);
@@ -87,6 +109,14 @@ std::map<std::string, float> ComputeAnalogValues(const MappingProfile& profile, 
 }
 
 // -- Digital values ----------------------------------------------------------
+
+// Value of a digital field's constant, or false when it has none. Used as the
+// starting value for a field that a state-managing mapping has never toggled.
+bool ConstantDigitalBase(const MappingProfile& profile, const std::string& fieldId,
+                         const SystemSourceState& state) {
+    const ConstantMapping* c = FindConstant(profile, fieldId);
+    return c && ResolveConstantDigitalValue(*c, state);
+}
 
 // Mutates last_physical_state / last_state and digitalToggleStates: rising
 // edges on a Toggle/SetOn/SetOff mapping flip the field's persistent toggle
@@ -96,14 +126,19 @@ std::map<std::string, float> ComputeAnalogValues(const MappingProfile& profile, 
 // mean the OSC state stops updating whenever the WebSocket tab is active (or
 // vice-versa). Called once per Update() tick; never called from preview, so
 // previewing never perturbs toggle/edge state.
-void UpdateDigitalEdgeState(MappingProfile& profile, const DeviceManager& dm) {
+void UpdateDigitalEdgeState(MappingProfile& profile, const DeviceManager& dm,
+                            const SystemSourceState& systemState) {
     for (auto& dm_ : profile.digitalMappings) {
         if (dm_.instance_id == 0 || dm_.target_field_id.empty()) continue;
         bool pressed = IsButtonMappingPressed(dm_, dm);
 
         if (dm_.mode != ButtonToDigitalMapping::Mode::Momentary && pressed && !dm_.last_physical_state) {
             auto it = profile.digitalToggleStates.find(dm_.target_field_id);
-            bool currentState = (it != profile.digitalToggleStates.end()) ? it->second : false;
+            // A field with a constant starts from the constant's value, so the
+            // first press flips away from what the host is already seeing.
+            bool currentState = (it != profile.digitalToggleStates.end())
+                                    ? it->second
+                                    : ConstantDigitalBase(profile, dm_.target_field_id, systemState);
             switch (dm_.mode) {
                 case ButtonToDigitalMapping::Mode::Toggle: profile.digitalToggleStates[dm_.target_field_id] = !currentState; break;
                 case ButtonToDigitalMapping::Mode::SetOn:  profile.digitalToggleStates[dm_.target_field_id] = true; break;
@@ -123,7 +158,9 @@ void UpdateDigitalEdgeState(MappingProfile& profile, const DeviceManager& dm) {
         bool pressed = IsAnalogToDigitalActive(am, dm);
         if (am.mode != AnalogToDigitalMapping::Mode::Momentary && pressed && !am.last_state) {
             auto it = profile.digitalToggleStates.find(am.target_field_id);
-            bool cur = (it != profile.digitalToggleStates.end()) ? it->second : false;
+            bool cur = (it != profile.digitalToggleStates.end())
+                           ? it->second
+                           : ConstantDigitalBase(profile, am.target_field_id, systemState);
             switch (am.mode) {
                 case AnalogToDigitalMapping::Mode::Toggle: profile.digitalToggleStates[am.target_field_id] = !cur; break;
                 case AnalogToDigitalMapping::Mode::SetOn:  profile.digitalToggleStates[am.target_field_id] = true; break;
@@ -148,13 +185,15 @@ bool HasStateManagedMapping(const MappingProfile& profile, const std::string& fi
 
 // Resolves one digital field's current boolean value: the toggle state (if
 // any mapping manages it via Toggle/SetOn/SetOff) OR'd with any Momentary
-// mapping currently being held. Read-only - does not mutate edge state, so
-// it's safe to call from both Update() (after UpdateDigitalEdgeState) and
-// GetOutputPreview() (standalone): within a single synchronous frame, a
-// fresh press-read here gives the same answer last_physical_state/last_state
-// would have just been set to.
-bool ResolveSingleDigitalField(const MappingProfile& profile, const std::string& fieldId, const DeviceManager& dm) {
-    bool value = false;
+// mapping currently being held. A constant is the base value underneath all
+// of that. Read-only - does not mutate edge state, so it's safe to call from
+// both Update() (after UpdateDigitalEdgeState) and GetOutputPreview()
+// (standalone): within a single synchronous frame, a fresh press-read here
+// gives the same answer last_physical_state/last_state would have just been
+// set to.
+bool ResolveSingleDigitalField(const MappingProfile& profile, const std::string& fieldId, const DeviceManager& dm,
+                               const SystemSourceState& systemState) {
+    bool value = ConstantDigitalBase(profile, fieldId, systemState);
     if (HasStateManagedMapping(profile, fieldId)) {
         auto it = profile.digitalToggleStates.find(fieldId);
         if (it != profile.digitalToggleStates.end()) value = it->second;
@@ -179,39 +218,31 @@ bool ResolveSingleDigitalField(const MappingProfile& profile, const std::string&
 // GetOutputPreview() passes just the tab being previewed.
 std::map<std::string, bool> ResolveDigitalValues(const MappingProfile& profile,
                                                    const std::vector<const ProtocolDefinition*>& defs,
-                                                   const DeviceManager& dm) {
+                                                   const DeviceManager& dm, const SystemSourceState& systemState) {
     std::map<std::string, bool> digitalValues;
     std::set<std::string> resolvedFieldIds;
     for (const auto* def : defs) {
         if (!def) continue;
         for (auto& [pf, fd] : GetEnabledFields(*def, FieldType::DigitalButton)) {
             if (!resolvedFieldIds.insert(pf->fieldId).second) continue; // already resolved
-            digitalValues[pf->fieldId] = ResolveSingleDigitalField(profile, pf->fieldId, dm);
+            digitalValues[pf->fieldId] = ResolveSingleDigitalField(profile, pf->fieldId, dm, systemState);
         }
     }
     return digitalValues;
 }
 
-// -- "Does this field have any device input assigned at all" ----------------
-// Determines whether a field should be sent/previewed: a field with no
-// device input bound is silently skipped rather than sent as 0/false.
+// -- "Does this field have any source assigned at all" -----------------------
+// Determines whether a field should be sent/previewed: a field with no device
+// input and no constant is silently skipped rather than sent as 0/false.
 
 bool HasAnalogFieldSource(const MappingProfile& profile, const std::string& fieldId) {
-    auto it = profile.outputToInput.find(fieldId);
-    if (it != profile.outputToInput.end() && it->second.instance_id != 0) return true;
-    for (const auto& bm : profile.buttonMappings)
-        if (bm.instance_id != 0 && bm.target_output_name == fieldId) return true;
-    for (const auto& mix : profile.channelMixes)
-        if (!mix.sources.empty() && mix.target_field_id == fieldId) return true;
-    return false;
+    if (HasConstant(profile, fieldId)) return true;
+    return HasBoundAnalogInput(profile, fieldId);
 }
 
 bool HasDigitalFieldSource(const MappingProfile& profile, const std::string& fieldId) {
-    for (const auto& dm : profile.digitalMappings)
-        if (dm.instance_id != 0 && dm.target_field_id == fieldId) return true;
-    for (const auto& am : profile.analogToDigitalMappings)
-        if (am.source.instance_id != 0 && am.target_field_id == fieldId) return true;
-    return false;
+    if (HasConstant(profile, fieldId)) return true;
+    return HasBoundDigitalInput(profile, fieldId);
 }
 
 // -- Live OSC output-definition resolution ----------------------------------
@@ -327,7 +358,9 @@ void AppendOscPreview(std::stringstream& ss, const MappingProfile& profile, cons
         for (const auto& f : oscDef->fields)
             if (f.fieldId == pf->fieldId && f.enabled) { op = &f; break; }
         if (!op) continue;
-        ss << "  " << op->oscPath << " " << std::fixed << std::setprecision(4) << analogValues.at(pf->fieldId) << "\n";
+        ss << "  " << op->oscPath << " " << std::fixed << std::setprecision(4) << analogValues.at(pf->fieldId);
+        if (HasConstant(profile, pf->fieldId) && !HasBoundAnalogInput(profile, pf->fieldId)) ss << " (constant)";
+        ss << "\n";
         ++sentCount;
     }
     for (auto& [pf, fd] : GetEnabledFields(outDef, FieldType::DigitalButton)) {
@@ -336,7 +369,9 @@ void AppendOscPreview(std::stringstream& ss, const MappingProfile& profile, cons
         for (const auto& f : oscDef->fields)
             if (f.fieldId == pf->fieldId && f.enabled) { op = &f; break; }
         if (!op) continue;
-        ss << "  " << op->oscPath << " " << (digitalValues.at(pf->fieldId) ? "T" : "F") << "\n";
+        ss << "  " << op->oscPath << " " << (digitalValues.at(pf->fieldId) ? "T" : "F");
+        if (HasConstant(profile, pf->fieldId) && !HasBoundDigitalInput(profile, pf->fieldId)) ss << " (constant)";
+        ss << "\n";
         ++sentCount;
     }
     if (sentCount == 0) ss << "  (No mapped fields - assign device inputs on this page)\n";
@@ -368,7 +403,9 @@ void AppendWsPreview(std::stringstream& ss, const MappingProfile& profile, const
             for (const auto& f : wsDef->fields)
                 if (f.fieldId == pf->fieldId && f.enabled) { wp = &f; break; }
             if (!wp) continue;
-            ss << "  " << protocol->format(wp->wsKey, analogValues.at(pf->fieldId)) << "\n";
+            ss << "  " << protocol->format(wp->wsKey, analogValues.at(pf->fieldId));
+            if (HasConstant(profile, pf->fieldId) && !HasBoundAnalogInput(profile, pf->fieldId)) ss << " (constant)";
+            ss << "\n";
             ++sentCount;
         }
         for (auto& [pf, fd] : GetEnabledFields(outDef, FieldType::DigitalButton)) {
@@ -377,7 +414,9 @@ void AppendWsPreview(std::stringstream& ss, const MappingProfile& profile, const
             for (const auto& f : wsDef->fields)
                 if (f.fieldId == pf->fieldId && f.enabled) { wp = &f; break; }
             if (!wp) continue;
-            ss << "  " << protocol->format(wp->wsKey, digitalValues.at(pf->fieldId) ? 1 : 0) << "\n";
+            ss << "  " << protocol->format(wp->wsKey, digitalValues.at(pf->fieldId) ? 1 : 0);
+            if (HasConstant(profile, pf->fieldId) && !HasBoundDigitalInput(profile, pf->fieldId)) ss << " (constant)";
+            ss << "\n";
             ++sentCount;
         }
         if (sentCount == 0) ss << "  (No mapped fields - assign device inputs on this page)\n";
@@ -439,12 +478,47 @@ void AppendLegacyPreview(std::stringstream& ss, const std::map<std::string, floa
 
 } // namespace
 
+void OutputRuntimeUpdater::SendServerStopping(const MappingProfile& profile, bool webSocket) {
+    auto& osc = OSCServer::GetInstance();
+    const ProtocolDefinition* def = nullptr;
+#ifdef ENABLE_WEBSOCKETS
+    auto& ws = WebSocketServer::GetInstance();
+    def = webSocket ? ProtocolRegistry::GetInstance().FindById(ws.GetOutputDefinitionId())
+                    : ResolveLiveOscOutputDefinition();
+#else
+    if (!webSocket) def = ResolveLiveOscOutputDefinition();
+#endif
+    if (!def) return;
+
+    for (const auto& f : def->fields) {
+        const ConstantMapping* c = FindConstant(profile, f.fieldId);
+        if (!f.enabled || !c || c->kind != ConstantMapping::Kind::System ||
+            c->system_source != SystemConstantSource::ServerRunning)
+            continue;
+        // A connected input owns the field; its value is not a server flag.
+        if (HasBoundAnalogInput(profile, f.fieldId) || HasBoundDigitalInput(profile, f.fieldId)) continue;
+        const FieldDescriptor* fd = FindFieldDescriptor(f.fieldId);
+        if (!fd) continue;
+        const bool analog = fd->type == FieldType::AnalogAxis;
+        if (!webSocket) {
+            if (analog) osc.Send(f.oscPath.c_str(), "f", 0.f);
+            else osc.Send(f.oscPath.c_str(), "F");
+        }
+#ifdef ENABLE_WEBSOCKETS
+        else if (analog) ws.Broadcast(f.wsKey, 0.f);
+        else ws.Broadcast(f.wsKey, 0);
+#endif
+    }
+    m_LastOutputValues.clear(); // send everything again after a restart
+}
+
 bool OutputRuntimeUpdater::Update(MappingProfile& profile, const ProtocolDefinition* outDef,
                                    int selectedProtocolView, const DeviceManager& dm,
                                    const std::vector<std::string>& genericOutputs, bool dynamic_rate) {
-    auto analogValues = ComputeAnalogValues(profile, outDef, dm, genericOutputs);
+    const SystemSourceState systemState = CurrentSystemSourceState();
+    auto analogValues = ComputeAnalogValues(profile, outDef, dm, systemState, genericOutputs);
 
-    UpdateDigitalEdgeState(profile, dm);
+    UpdateDigitalEdgeState(profile, dm, systemState);
 
     std::map<std::string, bool> digitalValues;
     if (outDef) {
@@ -461,7 +535,7 @@ bool OutputRuntimeUpdater::Update(MappingProfile& profile, const ProtocolDefinit
         const ProtocolDefinition* wsDef2 = nullptr;
 #endif
         // Also cover outDef in case it differs from both (e.g. a third custom view).
-        digitalValues = ResolveDigitalValues(profile, {oscDef2, wsDef2, outDef}, dm);
+        digitalValues = ResolveDigitalValues(profile, {oscDef2, wsDef2, outDef}, dm, systemState);
     }
 
     // Change detection snapshot.
@@ -483,18 +557,25 @@ bool OutputRuntimeUpdater::Update(MappingProfile& profile, const ProtocolDefinit
     return true;
 }
 
+// The preview must not change the profile (toggle states in particular).
+static_assert(std::is_same_v<decltype(&OutputRuntimeUpdater::GetOutputPreview),
+                             std::string (OutputRuntimeUpdater::*)(const MappingProfile&, const ProtocolDefinition*, int,
+                                                                   const DeviceManager&,
+                                                                   const std::vector<std::string>&) const>);
+
 std::string OutputRuntimeUpdater::GetOutputPreview(const MappingProfile& profile, const ProtocolDefinition* outDef,
                                                     int selectedProtocolView, const DeviceManager& dm,
                                                     const std::vector<std::string>& genericOutputs) const {
     std::stringstream ss;
-    auto analogValues = ComputeAnalogValues(profile, outDef, dm, genericOutputs);
+    const SystemSourceState systemState = CurrentSystemSourceState();
+    auto analogValues = ComputeAnalogValues(profile, outDef, dm, systemState, genericOutputs);
 
     if (!outDef) {
         AppendLegacyPreview(ss, analogValues, selectedProtocolView);
         return ss.str();
     }
 
-    auto digitalValues = ResolveDigitalValues(profile, {outDef}, dm);
+    auto digitalValues = ResolveDigitalValues(profile, {outDef}, dm, systemState);
 
     ss << "Active Definition: " << outDef->name << "\n\n";
     if (selectedProtocolView == 0) AppendOscPreview(ss, profile, *outDef, analogValues, digitalValues);

@@ -1,4 +1,9 @@
 #include "MappingProfileStore.h"
+#include "ConstantOutputs.h"
+#include "ProfileDevices.h"
+#include "InputSourceJson.h"
+#include "ProfileBundle.h"
+#include "ProfileJson.h"
 
 #include "App/Log.h"
 #include "Devices/DeviceManager.h"
@@ -16,6 +21,7 @@
 #include <SDL3/SDL_filesystem.h>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <nlohmann/json.hpp>
 
 static constexpr const char* kTag = "InputMapper";
@@ -24,309 +30,56 @@ using json = nlohmann::json;
 
 namespace InputMapping {
 
-// NOTE: these macros MUST live inside namespace InputMapping. nlohmann's
-// json::value<T>()/get<T>() find the macro-generated to_json/from_json
-// overloads via ADL, which only searches namespaces associated with T.
-// Declaring them at global scope (as before) made them invisible to ADL
-// for InputMapping::ButtonToDigitalMapping::Mode /
-// InputMapping::AnalogToDigitalMapping::Mode, silently falling back to
-// nlohmann's default "treat enum as its underlying int" handling - which
-// throws type_error.302 the moment it hits a "mode": "momentary" string.
-NLOHMANN_JSON_SERIALIZE_ENUM(ButtonToDigitalMapping::Mode, {
-    {ButtonToDigitalMapping::Mode::Momentary, "momentary"},
-    {ButtonToDigitalMapping::Mode::Toggle,    "toggle"},
-    {ButtonToDigitalMapping::Mode::SetOn,     "set_on"},
-    {ButtonToDigitalMapping::Mode::SetOff,    "set_off"},
-})
-
-NLOHMANN_JSON_SERIALIZE_ENUM(AnalogToDigitalMapping::Mode, {
-    {AnalogToDigitalMapping::Mode::Momentary, "momentary"},
-    {AnalogToDigitalMapping::Mode::Toggle,    "toggle"},
-    {AnalogToDigitalMapping::Mode::SetOn,     "set_on"},
-    {AnalogToDigitalMapping::Mode::SetOff,    "set_off"},
-})
-
 namespace {
 
-// -- JSON ⇄ InputSource ------------------------------------------------------
-// All three places an InputSource is embedded in the profile JSON (the
-// top-level "mappings" map, an analog→digital mapping's "source", and a
-// channel-mix source) use the exact same key names, so one pair of
-// converters covers everything.
+// Installs the protocol definitions that travel inside an exported profile file and
+// points the profile at the ids they were installed under.
+void InstallBundledDefinitions(const json& data, MappingProfile& profile) {
+    const auto bundled = data.find(kBundledDefinitionsKey);
+    if (bundled == data.end() || !bundled->is_array()) return;
 
-InputSource ParseInputSource(const json& val) {
-    InputSource src;
-    src.deviceGuid = val.value("device_guid", std::string());
-    src.axisIndex = val.value("axis", -1);
-    src.invert = val.value("invert", false);
-    src.deadzone = val.value("deadzone", 0.05f);
-    src.outputRange = val.value("range", 0);
-    src.customRangeMin = val.value("range_min", -1.f);
-    src.customRangeMax = val.value("range_max", 1.f);
-    src.sensorChannel = static_cast<InputSource::SensorChannel>(
-        val.value("sensor_channel", static_cast<int>(InputSource::SensorChannel::None)));
-    return src;
-}
-
-json SerializeInputSource(const InputSource& src) {
-    return {
-        {"device_guid",    src.deviceGuid},
-        {"axis",           src.axisIndex},
-        {"invert",         src.invert},
-        {"deadzone",       src.deadzone},
-        {"range",          src.outputRange},
-        {"range_min",      src.customRangeMin},
-        {"range_max",      src.customRangeMax},
-        {"sensor_channel", static_cast<int>(src.sensorChannel)},
-    };
-}
-
-// -- JSON ⇄ MappingProfile, one collection at a time ------------------------
-
-void ParseOutputMappings(const json& data, MappingProfile& p) {
-    if (!data.contains("mappings")) return;
-    for (auto& [key, val] : data["mappings"].items())
-        p.outputToInput[key] = ParseInputSource(val);
-}
-
-void ParseHapticTargets(const json& data, MappingProfile& p) {
-    if (!data.contains("haptic_targets")) return;
-    for (const auto& item : data["haptic_targets"]) {
-        HapticTarget t;
-        t.virtual_id = item.value("virtual_id", 0);
-        t.name = item.value("name", "Target");
-        t.device_guid = item.value("device_guid", "");
-        t.enable_rumble = item.value("enable_rumble", true);
-        t.enable_constant = item.value("enable_constant", true);
-        t.enable_periodic = item.value("enable_periodic", true);
-        t.enable_condition = item.value("enable_condition", true);
-        t.enable_dualsense_trigger = item.value("enable_dualsense_trigger", true);
-        t.enable_xbox_trigger = item.value("enable_xbox_trigger", true);
-        p.hapticTargets.push_back(t);
-    }
-}
-
-void ParseButtonMappings(const json& data, MappingProfile& p) {
-    if (!data.contains("button_mappings")) return;
-    for (const auto& item : data["button_mappings"]) {
-        ButtonToAnalogMapping bm;
-        bm.device_guid = item.value("device_guid", "");
-        bm.button_index = item.value("button_index", -1);
-        bm.hat_index = item.value("hat_index", -1);
-        bm.hat_mask = item.value("hat_mask", 0);
-        bm.target_output_name = item.value("target_output_name", "");
-        bm.sensor_channel = static_cast<InputSource::SensorChannel>(
-            item.value("sensor_channel", static_cast<int>(InputSource::SensorChannel::None)));
-        bm.on_value = item.value("on_value", 1.f);
-        bm.off_value = item.value("off_value", 0.f);
-        p.buttonMappings.push_back(bm);
-    }
-}
-
-void ParseDigitalMappings(const json& data, MappingProfile& p) {
-    if (!data.contains("digital_mappings")) return;
-    for (const auto& item : data["digital_mappings"]) {
-        ButtonToDigitalMapping dm;
-        dm.device_guid = item.value("device_guid", "");
-        dm.button_index = item.value("button_index", -1);
-        dm.hat_index = item.value("hat_index", -1);
-        dm.hat_mask = item.value("hat_mask", 0);
-        dm.sensor_channel = static_cast<InputSource::SensorChannel>(
-            item.value("sensor_channel", static_cast<int>(InputSource::SensorChannel::None)));
-        dm.target_field_id = item.value("target_field_id", "");
-        if (item.contains("mode")) {
-            dm.mode = item.value("mode", ButtonToDigitalMapping::Mode::Momentary);
-        } else if (item.value("is_toggle", false)) {
-            dm.mode = ButtonToDigitalMapping::Mode::Toggle;
+    std::map<std::string, std::string> installedAs;
+    for (const json& definition : *bundled) {
+        if (!definition.is_object() || !definition.contains("id") || !definition["id"].is_string()) continue;
+        const std::string original = definition["id"].get<std::string>();
+        const std::string installed = ProtocolRegistry::GetInstance().InstallBundledDefinition(definition.dump());
+        if (installed.empty()) {
+            LOG_ERROR(kTag, "Could not install the protocol definition '%s' from the profile file", original.c_str());
+            continue;
         }
-        p.digitalMappings.push_back(dm);
+        if (installed != original) installedAs[original] = installed;
     }
+    RemapProtocolIds(profile, installedAs);
 }
 
-void ParseAnalogToDigitalMappings(const json& data, MappingProfile& p) {
-    if (!data.contains("analog_to_digital_mappings")) return;
-    for (const auto& item : data["analog_to_digital_mappings"]) {
-        AnalogToDigitalMapping am;
-        am.source = ParseInputSource(item);
-        am.target_field_id = item.value("target_field_id", "");
-        am.threshold = item.value("threshold", 0.5f);
-        am.invert_threshold = item.value("invert_threshold", false);
-        am.mode = item.value("mode", AnalogToDigitalMapping::Mode::Momentary);
-        p.analogToDigitalMappings.push_back(am);
+// Copies an older profile (a lower "profile_version", or none) aside once,
+// before the first save of this version overwrites it. Lives in mappings/backups/
+// so LoadProfiles() (top-level *.json only) never reads it back.
+void BackupPreVersionProfile(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) return;
+    std::ifstream in(path);
+    if (!in) return;
+    json existing;
+    try {
+        existing = json::parse(in);
+    } catch (const std::exception&) {
+        return; // unreadable file: save it as-is rather than refuse to write
     }
-}
+    // Older files are copied aside once, before this version first rewrites them.
+    if (existing.value("profile_version", 1) >= kProfileVersion) return;
 
-void ParseChannelMixes(const json& data, MappingProfile& p) {
-    if (!data.contains("channel_mixes")) return;
-    for (const auto& item : data["channel_mixes"]) {
-        ChannelMix mix;
-        mix.target_field_id = item.value("target_field_id", "");
-        mix.clamp_output = item.value("clamp_output", true);
-        if (item.contains("sources")) {
-            for (const auto& s : item["sources"]) {
-                ChannelMix::MixSource ms;
-                ms.source = ParseInputSource(s);
-                ms.weight = s.value("weight", 1.0f);
-                mix.sources.push_back(ms);
-            }
-        }
-        p.channelMixes.push_back(mix);
+    auto backupDir = path.parent_path() / "backups";
+    std::filesystem::create_directories(backupDir, ec);
+    if (ec) {
+        LOG_WARN(kTag, "Could not create profile backup folder %s: %s", backupDir.string().c_str(), ec.message().c_str());
+        return;
     }
-}
-
-void ParseServerSettings(const json& data, MappingProfile& p) {
-    if (data.contains("digital_toggle_states")) {
-        for (const auto& [key, val] : data["digital_toggle_states"].items())
-            if (val.is_boolean()) p.digitalToggleStates[key] = val.get<bool>();
-    }
-
-    p.oscOutputProtocolId = data.value("osc_output_protocol_id", "");
-    p.oscInputProtocolId = data.value("osc_input_protocol_id", "");
-    p.wsOutputProtocolId = data.value("ws_output_protocol_id", "");
-    p.wsInputProtocolId = data.value("ws_input_protocol_id", "");
-    p.selectedProtocolView = data.value("selected_protocol_view", 0);
-
-    p.oscSendHost = data.value("osc_send_host", "127.0.0.1");
-    p.oscSendPort = data.value("osc_send_port", 9066);
-    p.oscRecvPort = data.value("osc_recv_port", 9068);
-    p.oscOutputEnabled = data.value("osc_output_enabled", true);
-    p.oscInputEnabled = data.value("osc_input_enabled", true);
-
-    p.wsPort = data.value("ws_port", 4269);
-    p.wsOutputEnabled = data.value("ws_output_enabled", true);
-    p.wsInputEnabled = data.value("ws_input_enabled", true);
-}
-
-// Parses one profile JSON document. Throws on malformed/missing "name",
-// matching the original LoadProfiles' "skip this file" behaviour via the
-// caller's try/catch.
-MappingProfile ParseProfile(const json& data) {
-    if (!data.contains("name") || !data["name"].is_string() || data["name"].get<std::string>().empty())
-        throw std::runtime_error("profile JSON missing a non-empty \"name\"");
-
-    MappingProfile p;
-    p.name = data["name"];
-    ParseOutputMappings(data, p);
-    ParseHapticTargets(data, p);
-    ParseButtonMappings(data, p);
-    ParseDigitalMappings(data, p);
-    ParseAnalogToDigitalMappings(data, p);
-    ParseChannelMixes(data, p);
-    ParseServerSettings(data, p);
-    return p;
-}
-
-void SerializeOutputMappings(const MappingProfile& profile, json& data) {
-    data["mappings"] = json::object();
-    for (const auto& [k, v] : profile.outputToInput) {
-        bool hasSensor = (v.sensorChannel != InputSource::SensorChannel::None);
-        if (v.axisIndex != -1 || hasSensor) data["mappings"][k] = SerializeInputSource(v);
-    }
-}
-
-void SerializeHapticTargets(const MappingProfile& profile, json& data) {
-    data["haptic_targets"] = json::array();
-    for (const auto& t : profile.hapticTargets) {
-        data["haptic_targets"].push_back({
-            {"virtual_id", t.virtual_id}, {"name", t.name}, {"device_guid", t.device_guid},
-            {"enable_rumble", t.enable_rumble}, {"enable_constant", t.enable_constant},
-            {"enable_periodic", t.enable_periodic}, {"enable_condition", t.enable_condition},
-            {"enable_dualsense_trigger", t.enable_dualsense_trigger},
-            {"enable_xbox_trigger", t.enable_xbox_trigger},
-        });
-    }
-}
-
-void SerializeButtonMappings(const MappingProfile& profile, json& data) {
-    data["button_mappings"] = json::array();
-    for (const auto& bm : profile.buttonMappings) {
-        json j = {
-            {"device_guid", bm.device_guid}, {"target_output_name", bm.target_output_name},
-            {"on_value", bm.on_value}, {"off_value", bm.off_value},
-        };
-        if (bm.hat_index != -1) { j["hat_index"] = bm.hat_index; j["hat_mask"] = bm.hat_mask; }
-        else if (bm.button_index != -1) { j["button_index"] = bm.button_index; }
-        if (bm.sensor_channel != InputSource::SensorChannel::None)
-            j["sensor_channel"] = static_cast<int>(bm.sensor_channel);
-        data["button_mappings"].push_back(j);
-    }
-}
-
-void SerializeDigitalMappings(const MappingProfile& profile, json& data) {
-    data["digital_mappings"] = json::array();
-    for (const auto& dm : profile.digitalMappings) {
-        json j = {
-            {"device_guid", dm.device_guid}, {"target_field_id", dm.target_field_id}, {"mode", dm.mode},
-        };
-        if (dm.hat_index != -1) { j["hat_index"] = dm.hat_index; j["hat_mask"] = dm.hat_mask; }
-        else if (dm.button_index != -1) { j["button_index"] = dm.button_index; }
-        if (dm.sensor_channel != InputSource::SensorChannel::None)
-            j["sensor_channel"] = static_cast<int>(dm.sensor_channel);
-        data["digital_mappings"].push_back(j);
-    }
-}
-
-void SerializeAnalogToDigitalMappings(const MappingProfile& profile, json& data) {
-    data["analog_to_digital_mappings"] = json::array();
-    for (const auto& am : profile.analogToDigitalMappings) {
-        json j = SerializeInputSource(am.source);
-        j["target_field_id"] = am.target_field_id;
-        j["threshold"] = am.threshold;
-        j["invert_threshold"] = am.invert_threshold;
-        j["mode"] = am.mode;
-        data["analog_to_digital_mappings"].push_back(j);
-    }
-}
-
-void SerializeChannelMixes(const MappingProfile& profile, json& data) {
-    data["channel_mixes"] = json::array();
-    for (const auto& mix : profile.channelMixes) {
-        if (mix.target_field_id.empty() || mix.sources.empty()) continue;
-        json srcs = json::array();
-        for (const auto& ms : mix.sources) {
-            json j = SerializeInputSource(ms.source);
-            j["weight"] = ms.weight;
-            srcs.push_back(j);
-        }
-        data["channel_mixes"].push_back({
-            {"target_field_id", mix.target_field_id},
-            {"clamp_output", mix.clamp_output},
-            {"sources", srcs},
-        });
-    }
-}
-
-void SerializeServerSettings(const MappingProfile& profile, json& data) {
-    data["digital_toggle_states"] = profile.digitalToggleStates;
-
-    data["osc_output_protocol_id"] = profile.oscOutputProtocolId;
-    data["osc_input_protocol_id"] = profile.oscInputProtocolId;
-    data["ws_output_protocol_id"] = profile.wsOutputProtocolId;
-    data["ws_input_protocol_id"] = profile.wsInputProtocolId;
-    data["selected_protocol_view"] = profile.selectedProtocolView;
-
-    data["osc_send_host"] = profile.oscSendHost;
-    data["osc_send_port"] = profile.oscSendPort;
-    data["osc_recv_port"] = profile.oscRecvPort;
-    data["osc_output_enabled"] = profile.oscOutputEnabled;
-    data["osc_input_enabled"] = profile.oscInputEnabled;
-
-    data["ws_port"] = profile.wsPort;
-    data["ws_output_enabled"] = profile.wsOutputEnabled;
-    data["ws_input_enabled"] = profile.wsInputEnabled;
-}
-
-json SerializeProfile(const MappingProfile& profile) {
-    json data;
-    data["name"] = profile.name;
-    SerializeOutputMappings(profile, data);
-    SerializeHapticTargets(profile, data);
-    SerializeButtonMappings(profile, data);
-    SerializeDigitalMappings(profile, data);
-    SerializeAnalogToDigitalMappings(profile, data);
-    SerializeChannelMixes(profile, data);
-    SerializeServerSettings(profile, data);
-    return data;
+    auto backup = backupDir / (path.stem().string() + ".pre-v" + std::to_string(kProfileVersion) + ".json");
+    if (std::filesystem::exists(backup, ec)) return;
+    std::filesystem::copy_file(path, backup, ec);
+    if (ec) LOG_WARN(kTag, "Failed to back up profile %s: %s", path.string().c_str(), ec.message().c_str());
+    else LOG_INFO(kTag, "Backed up an older profile to %s", backup.string().c_str());
 }
 
 // Seeds bundled preset profiles from the read-only install directory into
@@ -379,6 +132,7 @@ std::filesystem::path MappingProfileStore::GetMappingsDirectory() {
 }
 
 void MappingProfileStore::LoadProfiles() {
+    ++m_Revision;
     m_Profiles.clear();
     try {
         auto dir = GetMappingsDirectory();
@@ -406,10 +160,41 @@ void MappingProfileStore::SaveProfile(const MappingProfile& profile) const {
         auto dir = GetMappingsDirectory();
         if (!std::filesystem::exists(dir)) std::filesystem::create_directories(dir);
         auto path = dir / (profile.name + ".json");
+        BackupPreVersionProfile(path);
         std::ofstream o(path);
         if (o) o << SerializeProfile(profile).dump(4);
     } catch (const std::exception& ex) {
         LOG_ERROR(kTag, "Failed to save profile: %s", ex.what());
+    }
+}
+
+std::string MappingProfileStore::EditState(const MappingProfile& profile) const {
+    return EditStateOf(profile);
+}
+
+void MappingProfileStore::RestoreEditState(const std::string& state) {
+    MappingProfile* profile = CurrentProfile();
+    if (!profile) return;
+    try {
+        // Close open haptic devices before the targets are replaced.
+        OutputMapper::GetInstance().SetActiveHapticTargets(nullptr);
+        const EditRestoreResult restored = ApplyEditState(*profile, state);
+        if (restored.protocolsChanged) {
+            // Keep the live hosts, ports and switches; only the protocols step back.
+            SnapshotServerSettings(*profile);
+            profile->oscOutputProtocolId = restored.oscOutputProtocolId;
+            profile->oscInputProtocolId  = restored.oscInputProtocolId;
+            profile->wsOutputProtocolId  = restored.wsOutputProtocolId;
+            profile->wsInputProtocolId   = restored.wsInputProtocolId;
+            UpdateActiveProtocols();
+        }
+        HandleDeviceConnectionChange();
+        OutputMapper::GetInstance().SetActiveHapticTargets(&profile->hapticTargets);
+        SaveProfile(*profile);
+    } catch (const std::exception& ex) {
+        // The profile is untouched when parsing fails: hand its haptic targets back.
+        OutputMapper::GetInstance().SetActiveHapticTargets(&profile->hapticTargets);
+        LOG_ERROR(kTag, "Failed to restore an undo state: %s", ex.what());
     }
 }
 
@@ -452,6 +237,7 @@ void MappingProfileStore::SaveConfig(const PreferencesManager& prefs) const {
 }
 
 int MappingProfileStore::CreateProfile(std::string_view name) {
+    ++m_Revision;
     MappingProfile p;
     p.name = std::string(name);
     SnapshotServerSettings(p);
@@ -475,6 +261,7 @@ bool MappingProfileStore::RenameProfile(int index, const std::string& newName) {
     auto oldPath = dir / (oldName + ".json");
     auto newPath = dir / (newName + ".json");
 
+    ++m_Revision;
     m_Profiles[index].name = newName;
     SaveProfile(m_Profiles[index]);
 
@@ -488,6 +275,7 @@ bool MappingProfileStore::RenameProfile(int index, const std::string& newName) {
 
 void MappingProfileStore::DeleteProfile(int index) {
     if (index < 0 || index >= (int)m_Profiles.size()) return;
+    ++m_Revision;
     try {
         auto p = GetMappingsDirectory() / (m_Profiles[index].name + ".json");
         if (std::filesystem::exists(p)) std::filesystem::remove(p);
@@ -506,6 +294,16 @@ void MappingProfileStore::ActivateProfile(int index) {
     if (index != -1 && (index < 0 || index >= (int)m_Profiles.size())) return;
 
     m_SelectedProfileIndex = index;
+
+    // Haptic targets use the same match ladder as the bindings (stage 9); the
+    // profile says whether it is portable and which of several identical
+    // devices a GUID uses.
+    OutputMapper::GetInstance().SetMatchPolicy([this](const std::string& guid) -> std::pair<bool, int> {
+        const MappingProfile* active = CurrentProfile();
+        if (!active) return {false, 0};
+        const SavedDevice* saved = FindSavedDevice(*active, guid);
+        return {active->AllowsLooseMatch(), saved ? saved->slot : 0};
+    });
 
     // --- Atomic profile swap ------------------------------------------------
     // All subsystems are updated together so no frame can observe a mixed state
@@ -527,37 +325,54 @@ void MappingProfileStore::ActivateProfile(int index) {
     UpdateActiveProtocols();
 }
 
-void MappingProfileStore::HandleDeviceConnectionChange() {
-    std::map<std::string, SDL_JoystickID, std::less<>> guidMap;
+std::vector<DeviceCandidate> MappingProfileStore::CollectDeviceCandidates() const {
+    std::vector<DeviceCandidate> out;
+    int order = 0;
     for (const auto& d : m_DeviceManager.GetDevices())
-        guidMap[DeviceManager::GetDeviceGUIDString(d)] = d.instance_id;
+        out.push_back({d.instance_id, DeviceManager::GetDeviceGUIDString(d), order++, d.name});
 
     // Wiimotes are never present in DeviceManager::GetDevices() (see the
     // comment on DeviceManager::ScanWiimotes()/m_Wiimotes) - they're only
     // reachable as SDL joysticks through WiimoteVirtualBridge's virtual
     // joysticks. Fold those in too, or every saved Wiimote binding/haptic
-    // target/mapping GUID would fail to remap to a live instance_id here
-    // and silently appear unbound after every profile activation, device
+    // target/mapping GUID would fail to remap to a live instance_id and
+    // silently appear unbound after every profile activation, device
     // (re)connect, or app relaunch.
     for (SDL_JoystickID id : InputBridge::Wiimote::WiimoteVirtualBridge::GetInstance().GetAllJoystickIds()) {
         DeviceState fake;
         fake.instance_id = id;
-        guidMap[DeviceManager::GetDeviceGUIDString(fake)] = id;
+        out.push_back({id, DeviceManager::GetDeviceGUIDString(fake), order++, "Wii Remote"});
     }
 
     // Same for 3Dconnexion bridge joysticks (never in GetDevices()).
     for (SDL_JoystickID id : InputBridge::SpaceMouse::SpaceMouseVirtualBridge::GetInstance().GetAllJoystickIds()) {
         DeviceState fake;
         fake.instance_id = id;
-        guidMap[DeviceManager::GetDeviceGUIDString(fake)] = id;
+        out.push_back({id, DeviceManager::GetDeviceGUIDString(fake), order++, "3Dconnexion device"});
     }
+    return out;
+}
 
-    auto remap = [&](const std::string& guid) -> SDL_JoystickID {
-        auto it = guidMap.find(guid);
-        return it != guidMap.end() ? it->second : 0;
-    };
+DeviceMatch MappingProfileStore::ResolveDevice(const MappingProfile& profile, const std::string& guid) const {
+    const SavedDevice* saved = FindSavedDevice(profile, guid);
+    return MatchDevice(guid, saved ? saved->slot : 0, profile.AllowsLooseMatch(), CollectDeviceCandidates());
+}
+
+void MappingProfileStore::HandleDeviceConnectionChange() {
+    const auto candidates = CollectDeviceCandidates();
 
     for (auto& p : m_Profiles) {
+        // One match per distinct GUID, so every binding of a device agrees.
+        std::map<std::string, SDL_JoystickID> resolved;
+        auto remap = [&](const std::string& guid) -> SDL_JoystickID {
+            auto it = resolved.find(guid);
+            if (it == resolved.end()) {
+                const SavedDevice* saved = FindSavedDevice(p, guid);
+                it = resolved.emplace(guid, MatchDevice(guid, saved ? saved->slot : 0, p.AllowsLooseMatch(), candidates).id).first;
+            }
+            return it->second;
+        };
+
         for (auto& [k, src] : p.outputToInput) src.instance_id = remap(src.deviceGuid);
         for (auto& t : p.hapticTargets)
             if (!t.device_guid.empty()) t.instance_id = remap(t.device_guid);
@@ -570,6 +385,135 @@ void MappingProfileStore::HandleDeviceConnectionChange() {
         for (auto& mix : p.channelMixes)
             for (auto& ms : mix.sources)
                 if (!ms.source.deviceGuid.empty()) ms.source.instance_id = remap(ms.source.deviceGuid);
+    }
+}
+
+std::vector<MappingProfileStore::DeviceReportRow> MappingProfileStore::DeviceReport(const MappingProfile& profile) const {
+    const auto candidates = CollectDeviceCandidates();
+    std::map<std::string, int> uses;
+    ForEachDeviceGuid(profile, [&](const std::string& g) { ++uses[g]; });
+
+    std::vector<DeviceReportRow> rows;
+    for (const auto& [guid, count] : uses) {
+        DeviceReportRow row;
+        row.guid = guid;
+        const SavedDevice* saved = FindSavedDevice(profile, guid);
+        row.slot = saved ? saved->slot : 0;
+        row.label = saved && !saved->label.empty() ? saved->label : DeviceLabel(ParseDeviceGuid(guid));
+        row.match = MatchDevice(guid, row.slot, profile.AllowsLooseMatch(), candidates);
+        row.bindings = count;
+        rows.push_back(std::move(row));
+    }
+    return rows;
+}
+
+int MappingProfileStore::RepointDevice(MappingProfile& profile, const std::string& from, const std::string& to) {
+    const int changed = InputMapping::RepointDevice(profile, from, to);
+    if (changed) {
+        HandleDeviceConnectionChange();
+        SaveProfile(profile);
+    }
+    return changed;
+}
+
+void MappingProfileStore::SetDeviceSlot(MappingProfile& profile, const std::string& guid, int slot) {
+    RefreshDeviceTable(profile);
+    if (SavedDevice* d = FindSavedDevice(profile, guid)) d->slot = std::max(slot, 0);
+    HandleDeviceConnectionChange();
+    SaveProfile(profile);
+}
+
+void MappingProfileStore::SetAutoMap(MappingProfile& profile, bool autoMap) {
+    profile.autoMap = autoMap;
+    HandleDeviceConnectionChange();
+    SaveProfile(profile);
+}
+
+void MappingProfileStore::SetPortable(MappingProfile& profile, bool portable) {
+    profile.portable = portable;
+    HandleDeviceConnectionChange();
+    SaveProfile(profile);
+}
+
+bool MappingProfileStore::ProfileExists(const std::string& name) const {
+    return std::any_of(m_Profiles.begin(), m_Profiles.end(), [&](const MappingProfile& p) { return p.name == name; });
+}
+
+bool MappingProfileStore::ExportProfile(const MappingProfile& profile, const std::filesystem::path& path,
+                                        bool makePortable, std::string* error) const {
+    try {
+        MappingProfile copy = profile;
+        if (makePortable) MakePortable(copy);
+        json data = SerializeProfile(copy);
+        // The protocol definitions the profile points at are separate files on this PC; without them
+        // the copy would name protocols that do not exist where it is imported.
+        json definitions = json::array();
+        for (const std::string& id : ReferencedProtocolIds(copy)) {
+            const std::string text = ProtocolRegistry::GetInstance().DefinitionBundleText(id, makePortable);
+            if (!text.empty()) definitions.push_back(json::parse(text));
+        }
+        if (!definitions.empty()) data[kBundledDefinitionsKey] = std::move(definitions);
+
+        std::ofstream out(path);
+        if (!out) throw std::runtime_error("cannot write " + path.string());
+        out << data.dump(4);
+        return true;
+    } catch (const std::exception& ex) {
+        if (error) *error = ex.what();
+        LOG_ERROR(kTag, "Failed to export profile: %s", ex.what());
+        return false;
+    }
+}
+
+std::string MappingProfileStore::ReadProfileName(const std::filesystem::path& path, std::string* error) {
+    try {
+        std::ifstream in(path);
+        if (!in) throw std::runtime_error("cannot read " + path.string());
+        return ParseProfile(json::parse(in)).name;
+    } catch (const std::exception& ex) {
+        if (error) *error = ex.what();
+        return "";
+    }
+}
+
+int MappingProfileStore::ImportProfile(const std::filesystem::path& path, ImportConflict onClash, std::string* error) {
+    try {
+        std::ifstream in(path);
+        if (!in) throw std::runtime_error("cannot read " + path.string());
+        const json data = json::parse(in);
+        MappingProfile p = ParseProfile(data);
+        InstallBundledDefinitions(data, p);
+
+        // File names come from profile names, so keep them safe on every system.
+        for (char& c : p.name)
+            if (std::string("<>:\"/\\|?*").find(c) != std::string::npos) c = '_';
+
+        if (ProfileExists(p.name)) {
+            if (onClash == ImportConflict::KeepBoth) {
+                const std::string base = p.name;
+                for (int n = 2; ProfileExists(p.name); ++n) p.name = base + " (" + std::to_string(n) + ")";
+            } else {
+                for (int i = 0; i < (int)m_Profiles.size(); ++i)
+                    if (m_Profiles[i].name == p.name) {
+                        if (m_SelectedProfileIndex == i) ActivateProfile(-1);
+                        m_Profiles.erase(m_Profiles.begin() + i);
+                        break;
+                    }
+            }
+        }
+
+        ++m_Revision;
+        // Null the pointer BEFORE push_back (see CreateProfile).
+        OutputMapper::GetInstance().SetActiveHapticTargets(nullptr);
+        m_Profiles.push_back(std::move(p));
+        const int index = (int)m_Profiles.size() - 1;
+        SaveProfile(m_Profiles[index]);
+        ActivateProfile(index);
+        return index;
+    } catch (const std::exception& ex) {
+        if (error) *error = ex.what();
+        LOG_ERROR(kTag, "Failed to import profile: %s", ex.what());
+        return -1;
     }
 }
 
@@ -742,7 +686,9 @@ bool MappingProfileStore::IsOutputAddressBound(std::string_view address) const {
         std::ranges::any_of(profile->channelMixes, [&](const auto& mix) {
             return mix.target_field_id == fieldId && std::ranges::any_of(mix.sources,
                 [&](const auto& source) { return isSourceBound(source.source); });
-        });
+        }) ||
+        std::ranges::any_of(profile->constantMappings,
+            [&](const auto& constant) { return constant.target_field_id == fieldId; });
 }
 
 } // namespace InputMapping

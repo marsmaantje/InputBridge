@@ -36,6 +36,8 @@
  */
 #pragma once
 
+#include <limits>
+
 namespace UI {
 
 /// Sets whether the pen edit button is drawn next to sliders app-wide.
@@ -64,6 +66,13 @@ bool GetSliderEditButtonsEnabled();
 bool SliderInt(const char* label, int* v, int v_min, int v_max, const char* format = "%d", const char* tooltip = nullptr);
 
 /// Drop-in replacement for ImGui::SliderFloat. See SliderInt() for behavior.
-bool SliderFloat(const char* label, float* v, float v_min, float v_max, const char* format = "%.3f", const char* tooltip = nullptr);
+/// typed_min / typed_max (default NaN = same as v_min / v_max) let a typed
+/// value go beyond the range the slider can be dragged over.
+///
+/// Layout: the slider is shortened if needed so the pen button stays inside
+/// the space that is left on the line (for example a table cell that the
+/// caller filled with SetNextItemWidth(-FLT_MIN)).
+bool SliderFloat(const char* label, float* v, float v_min, float v_max, const char* format = "%.3f", const char* tooltip = nullptr,
+                 float typed_min = std::numeric_limits<float>::quiet_NaN(), float typed_max = std::numeric_limits<float>::quiet_NaN());
 
 } // namespace UI

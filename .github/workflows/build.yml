@@ -4,11 +4,16 @@ on:
     push:
         tags:
             - "v*"   # fires on v1.0.0, v1.2.3-beta, etc.
+        # Branch pushes and pull requests only run the tests (with coverage), see run-tests.
+        branches:
+            - main
+            - master
+    pull_request:
 
     workflow_dispatch:
         inputs:
             build_target:
-                description: "Select build target"
+                description: "Select build target (the Windows, Ubuntu, AppImage, Flatpak and Fedora targets build x86_64 and arm64)"
                 required: true
                 type: choice
                 default: "all"
@@ -53,8 +58,26 @@ concurrency:
 
 jobs:
     build-windows:
+        name: build-windows (${{ matrix.arch }})
         if: ${{ (startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_target == 'all' || github.event.inputs.build_target == 'windows') && github.event.inputs.run_tests != 'only' }}
-        runs-on: windows-2025
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - arch: x64
+                      runner: windows-2025
+                      suffix: ""
+                      experimental: false
+                    # Native ARM64 runner (free for public repos). The ARM64 entry is
+                    # experimental until it has built green once: a failure there does not
+                    # fail the workflow or block the release of the other builds. Drop
+                    # `experimental` (set it to false) once it is proven.
+                    - arch: arm64
+                      runner: windows-11-arm
+                      suffix: "-arm64"
+                      experimental: true
+        runs-on: ${{ matrix.runner }}
+        continue-on-error: ${{ matrix.experimental }}
         steps:
             - uses: actions/checkout@v6
               with:
@@ -66,31 +89,66 @@ jobs:
               # Needed because we build with Ninja instead of the default VS
               # generator below - Ninja doesn't know where cl.exe/link.exe
               # live, and only the VS generator (which ccache can't hook
-              # into) sets that up automatically.
+              # into) sets that up automatically. The action targets x64 unless
+              # told otherwise, so the ARM64 build asks for arm64 explicitly.
               uses: ilammy/msvc-dev-cmd@v1
+              with:
+                  arch: ${{ matrix.arch }}
 
             - name: Set up ccache
+              # Not on ARM64: the ccache package is an x64 binary and this keeps the
+              # experimental ARM64 build free of one more thing that can fail.
+              if: ${{ matrix.arch == 'x64' }}
               uses: hendrikmuhs/ccache-action@v1.2.22
               with:
                   key: windows-release
                   variant: ccache
 
+            - name: Install OpenSSL (ARM64)
+              # The ARM64 image keeps OpenSSL in a different layout than the x64 image
+              # (actions/runner-images#14064), so build it through vcpkg, which is
+              # preinstalled. FindOpenSSL reads OPENSSL_ROOT_DIR from the environment.
+              if: ${{ matrix.arch == 'arm64' }}
+              shell: pwsh
+              run: |
+                  & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install openssl:arm64-windows
+                  if ($LASTEXITCODE -ne 0) { exit 1 }
+                  "OPENSSL_ROOT_DIR=$env:VCPKG_INSTALLATION_ROOT\installed\arm64-windows" >> $env:GITHUB_ENV
+
             - name: Configure CMake
               # -G Ninja: the default multi-config VS generator ignores
               # CMAKE_<LANG>_COMPILER_LAUNCHER, so ccache would silently
               # never be invoked. Ninja is single-config and does honor it.
-              run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+              shell: pwsh
+              run: |
+                  $cmakeArgs = @("-B", "build", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release")
+                  if ("${{ matrix.arch }}" -eq "x64") { $cmakeArgs += @("-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache") }
+                  cmake @cmakeArgs
+                  if ($LASTEXITCODE -ne 0) { exit 1 }
 
             - name: Build
               run: cmake --build build
 
             - name: Package
+              if: ${{ matrix.arch == 'x64' }}
               run: |
                   cmake --install build --prefix package
                   copy "C:/Program Files/OpenSSL/bin/libcrypto-3-x64.dll" package/bin
                   copy "C:/Program Files/OpenSSL/bin/libssl-3-x64.dll" package/bin
                   cmake -E make_directory package/bin/licenses
                   if (Test-Path "C:/Program Files/OpenSSL/license.txt") { copy "C:/Program Files/OpenSSL/license.txt" package/bin/licenses/OPENSSL_LICENSE.txt }
+
+            - name: Package (ARM64)
+              if: ${{ matrix.arch == 'arm64' }}
+              shell: pwsh
+              run: |
+                  cmake --install build --prefix package
+                  # The ARM64 OpenSSL DLLs are named -arm64, not -x64. Copy whatever vcpkg built.
+                  Copy-Item "$env:OPENSSL_ROOT_DIR\bin\libcrypto-3*.dll" package/bin
+                  Copy-Item "$env:OPENSSL_ROOT_DIR\bin\libssl-3*.dll" package/bin
+                  cmake -E make_directory package/bin/licenses
+                  $license = "$env:OPENSSL_ROOT_DIR\share\openssl\copyright"
+                  if (Test-Path $license) { Copy-Item $license package/bin/licenses/OPENSSL_LICENSE.txt }
 
             - name: Smoke test (launch check)
               if: ${{ github.event.inputs.smoke_test == 'yes' }}
@@ -111,11 +169,12 @@ jobs:
             - name: Upload Artifact
               uses: actions/upload-artifact@v6
               with:
-                  name: InputBridge-Windows
+                  name: InputBridge-Windows${{ matrix.suffix }}
                   path: package/bin
 
     build-macos:
         if: ${{ (startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_target == 'all' || github.event.inputs.build_target == 'macos') && github.event.inputs.run_tests != 'only' }}
+        # macos-15 is an Apple Silicon (arm64) runner, so this is the macOS arm64 build.
         runs-on: macos-15
         steps:
             - uses: actions/checkout@v6
@@ -130,7 +189,8 @@ jobs:
                   key: macos-release
 
             - name: Configure CMake
-              run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+              # arm64 is spelled out so the build stays arm64 if the runner image changes.
+              run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
             - name: Build
               # No -G Ninja here (default generator is Makefiles), and
@@ -181,8 +241,23 @@ jobs:
                   path: build/*.zip
 
     build-appimage:
+      name: build-appimage (${{ matrix.arch }})
       if: ${{ (startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_target == 'all' || github.event.inputs.build_target == 'appimage') && github.event.inputs.run_tests != 'only' }}
-      runs-on: ubuntu-24.04
+      strategy:
+          fail-fast: false
+          matrix:
+              include:
+                  - arch: x86_64
+                    runner: ubuntu-24.04
+                    suffix: ""
+                    # Name linuxdeploy and the AppImage runtime use for the architecture.
+                    appimage_arch: x86_64
+                  # Native arm64 runner (free for public repos).
+                  - arch: arm64
+                    runner: ubuntu-24.04-arm
+                    suffix: "-arm64"
+                    appimage_arch: aarch64
+      runs-on: ${{ matrix.runner }}
 
       steps:
           - uses: actions/checkout@v6
@@ -201,9 +276,9 @@ jobs:
             with:
               path: |
                 /var/cache/apt/archives
-              key: ${{ runner.os }}-apt-cache-${{ hashFiles('.github/workflows/build.yml') }}
+              key: ${{ runner.os }}-${{ runner.arch }}-apt-cache-${{ hashFiles('.github/workflows/build.yml') }}
               restore-keys: |
-                ${{ runner.os }}-apt-cache-
+                ${{ runner.os }}-${{ runner.arch }}-apt-cache-
 
           - name: Install Dependencies
             run: |
@@ -233,7 +308,7 @@ jobs:
           - name: Set up ccache
             uses: hendrikmuhs/ccache-action@v1.2.22
             with:
-                key: appimage-release
+                key: appimage-release-${{ matrix.arch }}
 
           - name: Configure
             run: |
@@ -276,32 +351,36 @@ jobs:
             id: cache-linuxdeploy
             uses: actions/cache@v5
             with:
-                path: linuxdeploy-x86_64.AppImage
+                path: linuxdeploy-${{ matrix.appimage_arch }}.AppImage
                 # "continuous" is a rolling tag, not a pinned version, so
                 # this cache is intentionally short-lived: it only saves
                 # the redundant download when this job runs multiple
                 # times in quick succession (e.g. re-running a release).
-                key: linuxdeploy-continuous-${{ github.run_id }}
+                key: linuxdeploy-${{ matrix.appimage_arch }}-continuous-${{ github.run_id }}
                 restore-keys: |
-                  linuxdeploy-continuous-
+                  linuxdeploy-${{ matrix.appimage_arch }}-continuous-
 
           - name: Create AppImage
             run: |
-                if [ ! -f linuxdeploy-x86_64.AppImage ]; then
-                  wget https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+                LINUXDEPLOY=linuxdeploy-${{ matrix.appimage_arch }}.AppImage
+                if [ ! -f "$LINUXDEPLOY" ]; then
+                  wget "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/$LINUXDEPLOY"
                 fi
 
-                chmod +x linuxdeploy-x86_64.AppImage
+                chmod +x "$LINUXDEPLOY"
 
                 export LD_LIBRARY_PATH=$PWD/build/AppDir/usr/lib:$LD_LIBRARY_PATH
 
+                # The AppImage is built for this machine's architecture; say so explicitly
+                # instead of leaving it to be guessed from the host.
+                ARCH=${{ matrix.appimage_arch }} \
                 APPIMAGE_EXTRACT_AND_RUN=1 \
                 STRIP=/bin/true \
-                ./linuxdeploy-x86_64.AppImage \
+                "./$LINUXDEPLOY" \
                   --appdir build/AppDir \
                   --executable build/AppDir/usr/bin/InputBridge \
-                  --icon-file build/org.inputbridge.InputBridge.svg \
-                  --desktop-file build/org.inputbridge.InputBridge.desktop \
+                  --icon-file resources/icons/inputbridge.svg \
+                  --desktop-file resources/org.inputbridge.InputBridge.desktop \
                   --output appimage
 
                 mv InputBridge*.AppImage InputBridge.AppImage
@@ -347,12 +426,24 @@ jobs:
           - name: Upload Artifact
             uses: actions/upload-artifact@v6
             with:
-                name: InputBridge-AppImage
+                name: InputBridge-AppImage${{ matrix.suffix }}
                 path: InputBridge.AppImage
 
     build-flatpak:
+        name: build-flatpak (${{ matrix.arch }})
         if: ${{ (startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_target == 'all' || github.event.inputs.build_target == 'flatpak') && github.event.inputs.run_tests != 'only' }}
-        runs-on: ubuntu-24.04
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - arch: x86_64
+                      runner: ubuntu-24.04
+                      suffix: ""
+                    # Native arm64 runner (free for public repos).
+                    - arch: arm64
+                      runner: ubuntu-24.04-arm
+                      suffix: "-arm64"
+        runs-on: ${{ matrix.runner }}
         steps:
             - uses: actions/checkout@v6
               with:
@@ -367,7 +458,7 @@ jobs:
                   # Keyed on the exact runtime versions pinned below, so a
                   # future SDK bump automatically invalidates this cache
                   # instead of silently reusing a stale/mismatched runtime.
-                  key: flatpak-runtimes-25.08-${{ runner.os }}
+                  key: flatpak-runtimes-25.08-${{ runner.os }}-${{ runner.arch }}
 
             - name: Install Flatpak
               run: |
@@ -408,12 +499,24 @@ jobs:
             - name: Upload Artifact
               uses: actions/upload-artifact@v6
               with:
-                  name: InputBridge-Flatpak
+                  name: InputBridge-Flatpak${{ matrix.suffix }}
                   path: InputBridge.flatpak
 
     build-ubuntu:
+        name: build-ubuntu (${{ matrix.arch }})
         if: ${{ (startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_target == 'all' || github.event.inputs.build_target == 'ubuntu') && github.event.inputs.run_tests != 'only' }}
-        runs-on: ubuntu-24.04
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - arch: x86_64
+                      runner: ubuntu-24.04
+                      suffix: ""
+                    # Native arm64 runner (free for public repos).
+                    - arch: arm64
+                      runner: ubuntu-24.04-arm
+                      suffix: "-arm64"
+        runs-on: ${{ matrix.runner }}
         steps:
             - uses: actions/checkout@v6
               with:
@@ -431,9 +534,9 @@ jobs:
               with:
                 path: |
                   /var/cache/apt/archives
-                key: ${{ runner.os }}-apt-cache-${{ hashFiles('.github/workflows/build.yml') }}
+                key: ${{ runner.os }}-${{ runner.arch }}-apt-cache-${{ hashFiles('.github/workflows/build.yml') }}
                 restore-keys: |
-                  ${{ runner.os }}-apt-cache-
+                  ${{ runner.os }}-${{ runner.arch }}-apt-cache-
 
             - name: Install Dependencies
               run: |
@@ -452,7 +555,7 @@ jobs:
             - name: Set up ccache
               uses: hendrikmuhs/ccache-action@v1.2.22
               with:
-                  key: ubuntu-release
+                  key: ubuntu-release-${{ matrix.arch }}
 
             - name: Configure CMake
               run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=OFF -DSDL_STATIC=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -462,12 +565,25 @@ jobs:
 
             - uses: ./.github/actions/package-linux-tarball
               with:
-                  distro_name: Ubuntu
+                  distro_name: Ubuntu${{ matrix.suffix }}
                   run_smoke_test: ${{ github.event.inputs.smoke_test }}
 
     build-fedora:
+        name: build-fedora (${{ matrix.arch }})
         if: ${{ (startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_target == 'all' || github.event.inputs.build_target == 'fedora') && github.event.inputs.run_tests != 'only' }}
-        runs-on: ubuntu-24.04
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - arch: x86_64
+                      runner: ubuntu-24.04
+                      suffix: ""
+                    # Native arm64 runner (free for public repos).
+                    - arch: arm64
+                      runner: ubuntu-24.04-arm
+                      suffix: "-arm64"
+        runs-on: ${{ matrix.runner }}
+        # fedora:latest is a multi-arch image, so the arm64 runner pulls the arm64 one.
         container: fedora:latest
         steps:
             - name: Install Dependencies
@@ -485,9 +601,9 @@ jobs:
               uses: actions/cache@v5
               with:
                 path: ~/.cache/ccache
-                key: fedora-ccache-${{ github.run_id }}
+                key: fedora-ccache-${{ matrix.arch }}-${{ github.run_id }}
                 restore-keys: |
-                  fedora-ccache-
+                  fedora-ccache-${{ matrix.arch }}-
 
             - name: Configure CMake
               run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=OFF -DSDL_STATIC=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -500,9 +616,11 @@ jobs:
 
             - uses: ./.github/actions/package-linux-tarball
               with:
-                  distro_name: Fedora
+                  distro_name: Fedora${{ matrix.suffix }}
                   run_smoke_test: ${{ github.event.inputs.smoke_test }}
 
+    # x86_64 only: the official archlinux image has no arm64 variant (Arch Linux ARM is a
+    # separate distribution without a maintained container image), so there is no arm64 job.
     build-arch:
         if: ${{ (startsWith(github.ref, 'refs/tags/') || github.event.inputs.build_target == 'all' || github.event.inputs.build_target == 'arch') && github.event.inputs.run_tests != 'only' }}
         runs-on: ubuntu-24.04
@@ -542,11 +660,15 @@ jobs:
                   run_smoke_test: ${{ github.event.inputs.smoke_test }}
 
     run-tests:
-        if: ${{ github.event.inputs.run_tests == 'yes' || github.event.inputs.run_tests == 'only' }}
+        # Runs on pull requests, on pushes to main/master, and on a manual dispatch with run_tests
+        # yes or only. Tag pushes build the release instead and skip it. The build jobs above
+        # stay off for pull requests and branch pushes, their conditions need a tag or a dispatch.
+        if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) || github.event.inputs.run_tests == 'yes' || github.event.inputs.run_tests == 'only' }}
         strategy:
             fail-fast: false
             matrix:
-                os: [ubuntu-latest, windows-latest, macos-latest]
+                # ubuntu-24.04-arm runs the tests natively on arm64; macos-latest is already arm64.
+                os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
         runs-on: ${{ matrix.os }}
         steps:
             - uses: actions/checkout@v6
@@ -566,15 +688,15 @@ jobs:
               with:
                 path: |
                   /var/cache/apt/archives
-                key: ${{ runner.os }}-apt-cache-${{ hashFiles('.github/workflows/build.yml') }}
+                key: ${{ runner.os }}-${{ runner.arch }}-apt-cache-${{ hashFiles('.github/workflows/build.yml') }}
                 restore-keys: |
-                  ${{ runner.os }}-apt-cache-
+                  ${{ runner.os }}-${{ runner.arch }}-apt-cache-
 
             - name: Install Dependencies (Linux)
               if: runner.os == 'Linux'
               run: |
                   sudo apt-get update
-                  sudo apt-get install -y build-essential git pkg-config cmake ninja-build libasound2-dev libpulse-dev libaudio-dev libjack-dev libsndio-dev libsamplerate0-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxkbcommon-dev libxinerama-dev libxxf86vm-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev fcitx-libs-dev libpipewire-0.3-dev libwayland-dev libdecor-0-dev libxtst-dev libssl-dev zlib1g-dev libuv1-dev libusb-1.0-0-dev lcov
+                  sudo apt-get install -y build-essential git pkg-config cmake ninja-build libasound2-dev libpulse-dev libaudio-dev libjack-dev libsndio-dev libsamplerate0-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxkbcommon-dev libxinerama-dev libxxf86vm-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev fcitx-libs-dev libpipewire-0.3-dev libwayland-dev libdecor-0-dev libxtst-dev libssl-dev zlib1g-dev libuv1-dev libusb-1.0-0-dev
 
             - name: Fix apt cache permissions
               if: runner.os == 'Linux'
@@ -604,12 +726,17 @@ jobs:
               with:
                   key: tests-${{ matrix.os }}
 
+            - name: Install gcovr
+              if: runner.os == 'Linux' && runner.arch == 'X64'
+              # Before the configure step, so CMake finds it.
+              run: pipx install gcovr
+
             - name: Configure CMake
               shell: bash
               run: |
                 declare -a CMAKE_ARGS=("-B" "build" "-G" "Ninja" "-DBUILD_TESTS=ON" "-DCMAKE_BUILD_TYPE=Debug" "-DCMAKE_C_COMPILER_LAUNCHER=ccache" "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache")
-                if [[ "${{ runner.os }}" == "Linux" ]]; then
-                  CMAKE_ARGS+=("-DCMAKE_CXX_FLAGS=--coverage" "-DCMAKE_C_FLAGS=--coverage")
+                if [[ "${{ runner.os }}" == "Linux" && "${{ runner.arch }}" == "X64" ]]; then
+                  CMAKE_ARGS+=("-DENABLE_COVERAGE=ON")
                 fi
                 cmake "${CMAKE_ARGS[@]}"
 
@@ -629,6 +756,8 @@ jobs:
 
             - name: Publish Test Report
               uses: dorny/test-reporter@v3
+              # A pull request from a fork gets a read-only token and cannot publish a check.
+              continue-on-error: true
               if: always()
               with:
                 name: Test Results (${{ matrix.os }})
@@ -636,22 +765,17 @@ jobs:
                 reporter: java-junit
 
             - name: Generate Coverage Report
-              if: runner.os == 'Linux'
-              run: |
-                  # lcov 2.x is strict about gcov data that GoogleTest macros
-                  # produce (e.g. TestBody() end-line 8 -> 16), so tolerate
-                  # "inconsistent" and "mismatch" instead of failing the job.
-                  IGN="--ignore-errors mismatch,inconsistent,unused"
-                  lcov --capture $IGN --rc geninfo_unexecuted_blocks=1 --directory build --output-file coverage.info
-                  lcov --remove coverage.info '/usr/*' '*/tests/*' '*/lib/*' $IGN --output-file coverage.info
-                  genhtml coverage.info --ignore-errors inconsistent,mismatch,unmapped --output-directory coverage-report
+              if: runner.os == 'Linux' && runner.arch == 'X64'
+              # Writes build/coverage/: html/, sonarqube.xml (SonarQube generic format) and
+              # cobertura.xml (sonar-cxx). The tests already ran in the step above.
+              run: cmake --build build --target coverage-report
 
             - name: Upload Coverage Report
-              if: runner.os == 'Linux'
+              if: runner.os == 'Linux' && runner.arch == 'X64'
               uses: actions/upload-artifact@v6
               with:
                   name: coverage-report
-                  path: coverage-report
+                  path: build/coverage
     create-release:
         name: Create GitHub Release
         # Only run on tag pushes, not manual dispatches.
@@ -700,6 +824,33 @@ jobs:
                   # Fedora tar.gz
                   cp artifacts/InputBridge-Fedora/InputBridge-Fedora.tar.gz \
                      release-assets/InputBridge-Fedora-${{ github.ref_name }}.tar.gz
+
+                  # ---- arm64 ----
+                  # The x86_64 names above stay as they were so existing download links keep working.
+
+                  # Ubuntu arm64 tar.gz
+                  cp artifacts/InputBridge-Ubuntu-arm64/InputBridge-Ubuntu-arm64.tar.gz \
+                     release-assets/InputBridge-Ubuntu-arm64-${{ github.ref_name }}.tar.gz
+
+                  # AppImage arm64
+                  cp artifacts/InputBridge-AppImage-arm64/InputBridge.AppImage \
+                     release-assets/InputBridge-${{ github.ref_name }}-arm64.AppImage
+
+                  # Flatpak arm64
+                  cp artifacts/InputBridge-Flatpak-arm64/InputBridge.flatpak \
+                     release-assets/InputBridge-${{ github.ref_name }}-arm64.flatpak
+
+                  # Fedora arm64 tar.gz
+                  cp artifacts/InputBridge-Fedora-arm64/InputBridge-Fedora-arm64.tar.gz \
+                     release-assets/InputBridge-Fedora-arm64-${{ github.ref_name }}.tar.gz
+
+                  # Windows arm64 - experimental (see build-windows), so it is only
+                  # released when that build produced an artifact.
+                  if [ -d artifacts/InputBridge-Windows-arm64 ]; then
+                      (cd artifacts/InputBridge-Windows-arm64 && zip -r ../../release-assets/InputBridge-Windows-arm64-${{ github.ref_name }}.zip .)
+                  else
+                      echo "::warning::No Windows arm64 artifact; releasing without it."
+                  fi
 
                   # Arch tar.gz
                   cp artifacts/InputBridge-Arch/InputBridge-Arch.tar.gz \

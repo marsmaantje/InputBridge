@@ -130,6 +130,38 @@ struct ChannelMix {
     bool                     clamp_output = true;
 };
 
+// Live connection flags a System constant can send. None of them promises
+// delivery: a UDP sender cannot know that the receiver got a packet.
+enum class SystemConstantSource {
+    ServerRunning, // true while an OSC or WebSocket server is bound
+    ClientSeen     // true while a client has been heard from recently
+};
+
+// A value sent for a field that has no device input. It is the base value of
+// the field: axis, button, channel-mix and analog-to-digital mappings override
+// it in that order, so a constant acts as a default or a fallback.
+struct ConstantMapping {
+    std::string target_field_id; // FieldDescriptor::id
+
+    enum class Kind { Analog, Digital, System };
+    Kind kind = Kind::Analog;
+
+    float analog_value = 0.f;   // Kind::Analog
+    bool  digital_value = false; // Kind::Digital
+    SystemConstantSource system_source = SystemConstantSource::ServerRunning; // Kind::System
+};
+
+// One device a profile refers to (stage 9). Written on save from the GUIDs in the
+// bindings; `slot` picks one of several connected devices that match.
+struct SavedDevice {
+    std::string guid;
+    unsigned    vendor_id  = 0;
+    unsigned    product_id = 0;
+    std::string family;     // "ps4", "xbox", ... or empty
+    std::string label;      // for example "PS4 controller"
+    int         slot       = 0;
+};
+
 struct MappingProfile {
     std::string name;
     std::map<std::string, InputSource>      outputToInput;            // fieldId → axis source
@@ -138,7 +170,17 @@ struct MappingProfile {
     std::vector<ButtonToDigitalMapping>     digitalMappings;          // button → digital field
     std::vector<AnalogToDigitalMapping>     analogToDigitalMappings;  // axis → digital field
     std::vector<ChannelMix>                 channelMixes;             // mixed sources → analog field
+    std::vector<ConstantMapping>            constantMappings;         // fixed value / system flag → field
     std::map<std::string, bool>             digitalToggleStates;
+
+    // Device identity (stage 9). `portable` lets a saved GUID match a different
+    // device of the same model or family; off for older profiles.
+    bool                                    portable = false;
+    // The user's switch: a binding may use a connected device of the same model
+    // or family when its own device is not connected. Off by default.
+    bool                                    autoMap = false;
+    bool AllowsLooseMatch() const { return portable || autoMap; }
+    std::vector<SavedDevice>                devices;
 
     // Protocol selections
     std::string oscOutputProtocolId;

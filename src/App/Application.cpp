@@ -1,5 +1,9 @@
 #include "App/Log.h"
 #include "Application.h"
+#include "WindowIconData.h"
+#include "TrayPolicy.h"
+#include "DeviceNotification.h"
+#include "DesktopNotifier.h"
 #include "AppLog.h"
 
 #define IMGUI_DEFINE_MATH_OPERATORS
@@ -18,8 +22,10 @@
 #include "Protocols/OSCProtocol.h"
 #include "Protocols/ProtocolManager.h"
 #include "Protocols/ProtocolRegistry.h"
+#include "UI/DiagnosticsPanel.h"
 #include "UI/EditableSlider.h"
 #include "UI/FontManager.h"
+#include "UI/InputDisplayStyle.h"
 #include "UI/SidebarLayout.h"
 #include "UI/ThemeManager.h"
 #include "Utils/XdgDirs.h"
@@ -53,6 +59,9 @@ void Application::RegisterProtocols()
 
 void Application::SetSDLHints()
 {
+    // Closing the window must not end the program by itself: the close button
+    // may hide it to the tray. SDL_EVENT_QUIT then only comes from the system.
+    SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM,            "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM_HOME_LED,   "1");
@@ -115,18 +124,33 @@ void Application::SetSDLHints()
 
 bool Application::CreateAppWindow()
 {
+    // The Linux tray sends these strings over D-Bus; give it a name, version and
+    // id of our own so none of them is missing or comes from the executable path.
+    SDL_SetAppMetadata("InputBridge", INPUTBRIDGE_VERSION, "org.inputbridge.InputBridge");
+
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC)) {
         std::printf("Error: SDL_Init(): %s\n", SDL_GetError());
         return false;
     }
 
-    const Uint32 window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    // Created hidden; Init() shows it once it knows whether to start in the tray.
+    const Uint32 window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
     // Get version number from top of CMakeLists
+    // Lets Wayland match the window to the desktop file and its icon.
+    SDL_SetHint(SDL_HINT_APP_ID, "org.inputbridge.InputBridge");
     m_window = SDL_CreateWindow("InputBridge v" INPUTBRIDGE_VERSION,
                                 k_InitialWidth, k_InitialHeight, window_flags);
     if (!m_window) {
         std::printf("Error: SDL_CreateWindow(): %s\n", SDL_GetError());
         return false;
+    }
+
+    // Title bar and task switcher icon; the pixels are compiled in.
+    if (SDL_Surface* icon = SDL_CreateSurfaceFrom(kWindowIconSize, kWindowIconSize, SDL_PIXELFORMAT_RGBA32,
+                                                  const_cast<unsigned char*>(kWindowIconPixels),
+                                                  kWindowIconSize * 4)) {
+        SDL_SetWindowIcon(m_window, icon);
+        SDL_DestroySurface(icon);
     }
 
     m_renderer = SDL_CreateRenderer(m_window, nullptr);
@@ -146,8 +170,8 @@ void Application::SetupImGui()
     ImGui::CreateContext();
 
     ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    // Keyboard and gamepad UI navigation start OFF; SidebarLayout applies the saved
+    // preference (default: disabled) on the first frame and Settings can enable them.
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
     // imgui.ini stores UI layout state - it is written at runtime so it must
@@ -279,7 +303,26 @@ void Application::RestorePreferences()
     m_uiScale         = m_prefs.GetFloat(PrefKeys::UIScale,           1.3f);
     m_fontScale       = m_prefs.GetFloat(PrefKeys::FontScale,         1.0f);
     m_scaleWithWindow = m_prefs.GetBool(PrefKeys::ScaleWithWindow,    false);
-    m_showNamedInputs = m_prefs.GetBool("ShowNamedInputs",           false);
+    // Input display style (Icon / Mapping name / SDL name). Older preference
+    // files only have the "Named Inputs" checkbox: icons on = Icon, off = SDL name.
+    {
+        const bool legacy = m_prefs.GetBool("ShowNamedInputs", false);
+        const int stored  = m_prefs.GetInt("InputDisplayStyle", -1);
+        const InputDisplay::Style style = (stored >= 0)
+            ? InputDisplay::StyleFromInt(stored)
+            : InputDisplay::StyleFromLegacyNamedInputs(legacy);
+        InputDisplay::CurrentStyle() = style;
+        // The Devices pane draws glyphs/names unless the style is SDL name.
+        m_showNamedInputs = (style != InputDisplay::Style::SdlName);
+        // Any place that changes the style (Settings, Devices, Input) goes
+        // through InputDisplay::SetStyle(); save it here.
+        InputDisplay::StyleChangedHook() = [this](InputDisplay::Style s) {
+            m_showNamedInputs = (s != InputDisplay::Style::SdlName);
+            m_prefs.SetInt("InputDisplayStyle", static_cast<int>(s));
+            m_prefs.SetBool("ShowNamedInputs", m_showNamedInputs);
+            m_prefs.Save();
+        };
+    }
     m_showSliderEditButtons = m_prefs.GetBool("ShowSliderEditButtons", true);
     UI::SetSliderEditButtonsEnabled(m_showSliderEditButtons);
     m_serverUpdateRate  = m_prefs.GetInt(PrefKeys::NetworkSection, PrefKeys::UpdateRate, 60);
@@ -344,16 +387,169 @@ bool Application::Init()
     MigrateUserData();
     m_prefs.Load();
     DeviceManager::GetInstance().SetSpaceMouseEnabled(m_prefs.GetBool("SpaceMouseSupport", true));
+    DesktopNotifier::SetAppIcon(kWindowIconPixels, kWindowIconSize); // the Windows toast shows it
+    // A notification for a device that connects or disconnects later (see DeviceNotification.h).
+    DeviceManager::GetInstance().SetDeviceChangedCallback(
+        [this](const std::string& name, DeviceNotification::Kind kind, bool connected) {
+            if (!DeviceNotification::ShouldNotify(m_notifyDevices, m_tray.Exists(), SDL_GetTicks())) return;
+            const auto message = DeviceNotification::Describe(name, kind, connected);
+            DesktopNotifier::Send(message.title, message.body, message.icon);
+        });
     InitialDeviceScan();
     RestorePreferences();
 
     SDL_SetRenderVSync(m_renderer, 1);
     m_lastMpsUpdate = SDL_GetTicks();
 
+    // Tray: create the icon if a setting needs it, then show or hide the window.
+    m_closeToTray    = m_prefs.GetBool("CloseToTray", false);
+    m_startMinimized = m_prefs.GetBool("StartMinimized", false);
+    m_notifyDevices  = m_prefs.GetBool("NotifyDeviceChanges", true);
+    ApplyTrayOptions();
+    if (TrayPolicy::Decide(TrayOptions(), TrayPolicy::Event::Start) == TrayPolicy::Action::HideWindow) {
+        m_windowHidden = true;
+        m_tray.SetWindowHidden(true);
+    } else {
+        SDL_ShowWindow(m_window);
+    }
+
     return true;
 }
 
 // -- ProcessEvents -------------------------------------------------------------
+
+TrayPolicy::Options Application::TrayOptions() const
+{
+    return {m_closeToTray, m_startMinimized, m_tray.Exists()};
+}
+
+void Application::ApplyTrayOptions()
+{
+    const bool wanted = m_closeToTray || m_startMinimized;
+    if (wanted && !m_tray.Exists()) {
+        // Crash guard: the marker is written before SDL builds the tray and cleared
+        // after. If it is still set at the next start, the program died inside the
+        // tray code, so do not try again by itself (that would crash at every start).
+        if (m_prefs.GetBool("TrayCreateInProgress", false)) {
+            m_prefs.SetBool("TrayCreateInProgress", false);
+            m_closeToTray = m_startMinimized = false;
+            m_prefs.SetBool("CloseToTray", false);
+            m_prefs.SetBool("StartMinimized", false);
+            m_prefs.Save();
+            m_trayError = "The last attempt to create the system tray icon ended the program, so both options were "
+                          "turned off. You can try again with the toggles.";
+            return;
+        }
+        m_prefs.SetBool("TrayCreateInProgress", true);
+        m_prefs.Save();
+        const bool created = m_tray.Create(kTrayIconPixels, kTrayIconSize, "InputBridge");
+        m_prefs.SetBool("TrayCreateInProgress", false);
+        m_prefs.Save();
+        if (created) {
+            m_trayError.clear();
+            m_tray.SetWindowHidden(m_windowHidden);
+        } else {
+            m_trayError = "The system tray is not available here, so these options have no effect: " + m_tray.Error();
+        }
+    } else if (wanted) {
+        m_trayError.clear();
+    } else if (m_tray.Exists()) {
+        if (m_windowHidden) ShowFromTray(); // never leave a hidden window without a tray icon
+        m_tray.Destroy();
+        m_trayError.clear();
+    }
+}
+
+WindowRestore::Snapshot Application::CaptureWindow() const
+{
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(m_window);
+    int x = 0, y = 0, w = 0, h = 0;
+    SDL_GetWindowPosition(m_window, &x, &y);
+    SDL_GetWindowSize(m_window, &w, &h);
+    return WindowRestore::Capture((flags & SDL_WINDOW_MAXIMIZED) != 0, (flags & SDL_WINDOW_MINIMIZED) != 0,
+                                  (flags & SDL_WINDOW_FULLSCREEN) != 0, x, y, w, h);
+}
+
+void Application::HideToTray()
+{
+    if (!m_tray.Exists()) return;
+    // Take the state while the window is still up: a hidden window reports
+    // nothing useful on every platform.
+    m_savedWindow = CaptureWindow();
+    SDL_HideWindow(m_window);
+    m_windowHidden = true;
+    m_tray.SetWindowHidden(true);
+}
+
+void Application::ShowFromTray()
+{
+    SDL_ShowWindow(m_window);
+    SDL_SyncWindow(m_window);
+
+    // SDL_RestoreWindow un-maximizes a maximized window, so it is only called
+    // for one that is minimized (the system then returns it to its earlier state).
+    if (WindowRestore::NeedsRestore(CaptureWindow())) {
+        SDL_RestoreWindow(m_window);
+        SDL_SyncWindow(m_window);
+    }
+
+    // Whatever the platform lost while the window was hidden is put back.
+    const WindowRestore::Snapshot now = CaptureWindow();
+    const WindowRestore::Fixes fixes = WindowRestore::Reapply(m_savedWindow, now);
+    if (fixes.fullscreen) {
+        SDL_SetWindowFullscreen(m_window, true);
+    } else if (fixes.maximize) {
+        SDL_MaximizeWindow(m_window);
+    } else if (fixes.moveResize) {
+        SDL_SetWindowSize(m_window, m_savedWindow.w, m_savedWindow.h);
+        SDL_SetWindowPosition(m_window, m_savedWindow.x, m_savedWindow.y);
+    }
+    SDL_SyncWindow(m_window);
+
+    SDL_RaiseWindow(m_window);
+    m_windowHidden = false;
+    m_tray.SetWindowHidden(false);
+}
+
+void Application::HandleTrayRequests()
+{
+    switch (m_tray.TakeRequest()) {
+    case TrayIcon::Request::ShowHide:
+        if (TrayPolicy::Decide(TrayOptions(), TrayPolicy::Event::TrayShowHide, m_windowHidden) ==
+            TrayPolicy::Action::ShowWindow)
+            ShowFromTray();
+        else
+            HideToTray();
+        break;
+    case TrayIcon::Request::ToggleOsc: {
+        // Same steps as the Start and Stop buttons on the Network page.
+        auto& osc = OSCServer::GetInstance();
+        if (osc.IsRunning()) {
+            osc.Stop();
+        } else {
+            osc.WaitStopped();
+            const std::string host = osc.GetSendHost();
+            osc.Start(host, osc.GetSendPort(), osc.GetReceivePort());
+        }
+        InputMapper::GetInstance().SaveCurrentProfile();
+        m_lastTrayStatus = 0; // refresh the menu this frame
+        break;
+    }
+    case TrayIcon::Request::ToggleWebSocket: {
+        auto& ws = WebSocketServer::GetInstance();
+        if (ws.IsRunning()) ws.Stop();
+        else ws.Start(ws.GetPort());
+        InputMapper::GetInstance().SaveCurrentProfile();
+        m_lastTrayStatus = 0;
+        break;
+    }
+    case TrayIcon::Request::Quit:
+        m_running = false;
+        break;
+    case TrayIcon::Request::None:
+        break;
+    }
+}
 
 void Application::ProcessEvents()
 {
@@ -364,10 +560,14 @@ void Application::ProcessEvents()
         ImGui_ImplSDL3_ProcessEvent(&event);
 
         if (event.type == SDL_EVENT_QUIT)
-            m_running = false;
+            m_running = false; // the system asks us to quit; never hidden
         if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED
-            && event.window.windowID == SDL_GetWindowID(m_window))
-            m_running = false;
+            && event.window.windowID == SDL_GetWindowID(m_window)) {
+            if (TrayPolicy::Decide(TrayOptions(), TrayPolicy::Event::CloseButton) == TrayPolicy::Action::HideWindow)
+                HideToTray();
+            else
+                m_running = false;
+        }
 
         if (event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED
             && event.window.windowID == SDL_GetWindowID(m_window)) {
@@ -442,7 +642,7 @@ void Application::UpdateLogic(Uint64 frame_start_time)
     // Refresh battery percent / charging state on a timer (every 5 s active,
     // 30 s minimized).  Must run every frame so the timer fires on schedule;
     // the method itself gates SDL calls to the configured interval.
-    const bool isMinimized = (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MINIMIZED) != 0;
+    const bool isMinimized = m_windowHidden || (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MINIMIZED) != 0;
     DeviceManager::GetInstance().Update(isMinimized);
 
     // Periodic sensor re-enable (every 2 s) - safety net for Steam Input
@@ -475,6 +675,17 @@ void Application::UpdateLogic(Uint64 frame_start_time)
     // a connected client stops sending data for X seconds.
     OSCServer::GetInstance().CheckInactivity();
     WebSocketServer::GetInstance().CheckInactivity();
+
+    // Keep the tray's status line current (twice a second is plenty).
+    if (m_tray.Exists() && frame_start_time - m_lastTrayStatus >= 500) {
+        m_lastTrayStatus = frame_start_time;
+        auto& osc = OSCServer::GetInstance();
+        auto& ws  = WebSocketServer::GetInstance();
+        m_tray.SetServers(osc.IsRunning(), ws.IsRunning());
+        m_tray.SetStatus(TrayPolicy::StatusText(
+            osc.IsRunning(), ws.IsRunning(),
+            (osc.IsRunning() && osc.HasClients()) || (ws.IsRunning() && ws.GetClientCount() > 0)));
+    }
 
     // Cross-server check: if at least one server is running but neither has
     // any clients at all, stop all haptic effects on the transition edge.
@@ -550,7 +761,8 @@ void Application::RenderFrame(Uint64 frame_start_time)
         k_InitialHeight,
         m_running,
         m_showNamedInputs,
-        m_showSliderEditButtons
+        m_showSliderEditButtons,
+        {m_closeToTray, m_startMinimized, m_notifyDevices, m_trayError, [this] { ApplyTrayOptions(); }}
     };
     DrawSidebarLayout(ctx);
 
@@ -587,6 +799,14 @@ void Application::Run()
         const Uint64 frame_start = SDL_GetTicks();
         ProcessEvents();
         UpdateLogic(frame_start);
+        HandleTrayRequests();
+        if (m_windowHidden) {
+            // No drawing and no vsync pacing: do the work that normally rides
+            // on the draw code, then sleep so the loop does not spin.
+            DiagnosticsPanel::Tick(false, m_prefs);
+            SDL_Delay(8);
+            continue;
+        }
         RenderFrame(frame_start);
     }
 }
@@ -595,6 +815,9 @@ void Application::Run()
 
 void Application::Shutdown()
 {
+    DeviceManager::GetInstance().SetDeviceChangedCallback(nullptr); // it captures `this`
+    DesktopNotifier::Shutdown(); // its worker thread and icon, before SDL_Quit
+    m_tray.Destroy(); // before SDL_Quit
     // -- Release all protocol instances first ----------------------------------
     // ProtocolManager is a static singleton constructed before OSCServer, so it
     // would be destroyed AFTER OSCServer during normal static teardown.

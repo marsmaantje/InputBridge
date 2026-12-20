@@ -458,6 +458,12 @@
             "label": "Eye Lid Right",
             "category": "Babble Eyes",
             "type": "analog"
+        },
+        {
+            "fieldId": "connection_established",
+            "oscPath": "/input/connection_established",
+            "wsKey": "connection_established",
+            "enabled": true
         }
     ],
     "id": "projectbabble_resonite",
