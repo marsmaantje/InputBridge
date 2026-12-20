@@ -28,6 +28,7 @@
 //  U+F1C9  →  \xEF\x87\x89   file-code
 //  U+F013  →  \xEF\x80\x93   gear
 //  U+F05A  →  \xEF\x81\x9A   info-circle
+//  U+F2BB  →  \xEF\x8A\xBB   address-card  (Profiles)
 //  U+F011  →  \xEF\x80\x91   power-off
 //  U+F188  →  \xEF\x86\x88   bug  (Debug Log)
 //  U+F304  →  \xEF\x8C\x84   pen  (Slider manual entry)
@@ -37,8 +38,10 @@
 #define ICON_FA_SLIDERS       "\xEF\x87\x9E"   // Input Mapper / Analog axis
 #define ICON_FA_WAVE_SQUARE   "\xEF\xA0\xBE"   // Digital button (square wave)
 #define ICON_FA_BOLT          "\xEF\x83\xA7"   // Output Mapper
+#define ICON_FA_MAGNIFYING_GLASS "\xEF\x80\x82" // Diagnostics
 #define ICON_FA_WIFI          "\xEF\x87\xAB"   // Network
 #define ICON_FA_FILE_CODE     "\xEF\x87\x89"   // Protocol Editor
+#define ICON_FA_ADDRESS_CARD  "\xEF\x8A\xBB"   // Profiles
 #define ICON_FA_GEAR          "\xEF\x80\x93"   // UI Settings
 #define ICON_FA_INFO_CIRCLE   "\xEF\x81\x9A"   // About
 #define ICON_FA_POWER_OFF     "\xEF\x80\x91"   // Exit

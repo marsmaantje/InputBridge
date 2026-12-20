@@ -1,10 +1,15 @@
 #include "App/Log.h"
 #include "OutputMapper.h"
+#include "InputMapping/DeviceMatcher.h"
 #include "imgui.h"
 #include "InputMapper.h"
 #include "Haptics/HapticDevice.h"
 #include "Devices/Wiimote/WiimoteVirtualBridge.h"
 #include "Devices/Wiimote/WiimoteDevice.h"
+#include "UI/HapticReferencePanel.h"
+#ifdef ENABLE_OSC
+#include "Network/OSCServer.h"
+#endif
 #include <algorithm>
 #include <memory>
 #include <map>
@@ -96,6 +101,8 @@ void OutputMapper::DrawContent() {
 void OutputMapper::DrawContentOnly() {
     HandleDeviceConnectionChange();
 
+    InputMapper::GetInstance().DrawUndoControls();
+
     // -- Input Protocol Selection ----------------------------------------------
     InputMapper::GetInstance().DrawInputProtocolSelector();
     ImGui::Separator();
@@ -149,9 +156,19 @@ void OutputMapper::DrawContentOnly() {
                  if (it != devices.end()) currentDeviceName = it->name;
             }
 
+            const bool unbound = target.instance_id == 0 && !target.device_guid.empty();
+            if (unbound)
+                currentDeviceName = "Not found: " + InputMapping::DeviceLabel(InputMapping::ParseDeviceGuid(target.device_guid));
+
             ImGui::SetNextItemWidth(-FLT_MIN);
-            if (ImGui::BeginCombo("##Device", currentDeviceName.c_str())) {
-                if (ImGui::Selectable("None", target.instance_id == 0)) {
+            if (unbound) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+            const bool deviceOpen = ImGui::BeginCombo("##Device", currentDeviceName.c_str());
+            if (unbound) {
+                ImGui::PopStyleColor();
+                ImGui::SetItemTooltip("This target's device is not connected. Plug it in or pick another.");
+            }
+            if (deviceOpen) {
+                if (ImGui::Selectable("None", target.instance_id == 0 && !unbound)) {
                     target.device_guid = "";
                     target.instance_id = 0;
                     CloseHapticDevice(target);
@@ -283,6 +300,17 @@ void OutputMapper::DrawContentOnly() {
         m_active_targets->erase(m_active_targets->begin() + targetToDelete);
         inputMapper.SaveCurrentProfile();
     }
+
+    ImGui::Spacing();
+    std::vector<int> virtualIds;
+    virtualIds.reserve(m_active_targets->size());
+    for (const auto& t : *m_active_targets) virtualIds.push_back(t.virtual_id);
+#ifdef ENABLE_OSC
+    const int receivePort = OSCServer::GetInstance().GetReceivePort();
+#else
+    const int receivePort = 9068;
+#endif
+    HapticReferencePanel::Draw(receivePort, virtualIds);
 }
 
 void OutputMapper::Update() {
@@ -403,20 +431,23 @@ void OutputMapper::HandleDeviceConnectionChange() {
     if (!m_active_targets) return;
 
     const auto& devices = m_DeviceManager.GetDevices();
-    std::map<std::string, SDL_JoystickID> guidMap;
+    // The same match ladder as MappingProfileStore (stage 9); the profile says
+    // whether it is portable and which of several identical devices to use.
+    std::vector<InputMapping::DeviceCandidate> candidates;
+    int order = 0;
     for (const auto& dev : devices) {
-        if (dev.joystick) {
-            guidMap[DeviceManager::GetDeviceGUIDString(dev)] = dev.instance_id;
-        }
+        if (dev.joystick)
+            candidates.push_back({dev.instance_id, DeviceManager::GetDeviceGUIDString(dev), order++, dev.name});
     }
 
     for (auto& target : *m_active_targets) {
         if (target.device_guid.empty()) continue;
 
-        auto it = guidMap.find(target.device_guid);
-        if (it != guidMap.end()) {
-            if (target.instance_id != it->second) {
-                target.instance_id = it->second;
+        const auto policy = m_matchPolicy ? m_matchPolicy(target.device_guid) : std::pair<bool, int>{false, 0};
+        const auto match = InputMapping::MatchDevice(target.device_guid, policy.second, policy.first, candidates);
+        if (match.id != 0) {
+            if (target.instance_id != match.id) {
+                target.instance_id = match.id;
                 if (!IsWiimoteRumbleBridge(target.instance_id, m_DeviceManager)) {
                     UpdateHapticDevice(target);
                 }

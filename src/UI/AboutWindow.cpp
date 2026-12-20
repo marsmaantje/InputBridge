@@ -117,7 +117,7 @@ void AboutWindow::DrawContent() {
         ImGui::Spacing();
 
         constexpr const char* testers_beta[] = {
-            "0x8081", "Decoy", "esnya", "GranpaVape", "Hayden", "LieutenantSparkles", "ShadowX", "SnubbleJr"
+            "0x8081", "Decoy", "esnya", "Floofy", "GranpaVape", "Hayden", "LieutenantSparkles", "ShadowX", "SnubbleJr"
         };
         ImGui::Indent(8.0f);
         for (const char* t : testers_beta) {
@@ -200,6 +200,41 @@ void AboutWindow::DrawContent() {
             ImGui::PopStyleColor();
             ImGui::TableSetColumnIndex(2);
             ImGui::TextDisabled("%s", lib.license);
+        }
+        ImGui::EndTable();
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    // -- Tools ----------------------------------------------------------------
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.4f, 0.85f, 1.0f, 1.0f));
+    ImGui::Text("Tools used");
+    ImGui::PopStyleColor();
+    ImGui::Spacing();
+
+    static constexpr std::array<Lib, 1> tools = {{
+        { "GodSVG", "Structured SVG editor, used to draw the application icon (github.com/MewPurPur/GodSVG)", "MIT License" },
+    }};
+    if (ImGui::BeginTable("##tools", 3,
+            ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("Tool",        ImGuiTableColumnFlags_WidthStretch, 1.8f);
+        ImGui::TableSetupColumn("Description", ImGuiTableColumnFlags_WidthStretch, 4.0f);
+        ImGui::TableSetupColumn("License",     ImGuiTableColumnFlags_WidthStretch, 1.6f);
+        ImGui::TableHeadersRow();
+        for (const auto& tool : tools) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.9f, 0.9f, 0.9f, 1.0f));
+            ImGui::TextUnformatted(tool.name);
+            ImGui::PopStyleColor();
+            ImGui::TableSetColumnIndex(1);
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+            ImGui::TextWrapped("%s", tool.description);
+            ImGui::PopStyleColor();
+            ImGui::TableSetColumnIndex(2);
+            ImGui::TextDisabled("%s", tool.license);
         }
         ImGui::EndTable();
     }

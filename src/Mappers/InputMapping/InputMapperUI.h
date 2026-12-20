@@ -5,9 +5,12 @@
 // -----------------------------------------------------------------------------
 
 #include "InputBindingListener.h"
+#include "Core/SnapshotHistory.h"
+#include "DeviceMatcher.h"
 #include "MappingTypes.h"
 #include <SDL3/SDL.h>
 #include <string>
+#include <vector>
 
 class DeviceManager;
 struct ProtocolDefinition;
@@ -25,12 +28,29 @@ class InputMapperUI {
                   OutputRuntimeUpdater& updater);
 
     void DrawContent();
-    void DrawProfileSelector();        // Profile selector bar only (no Begin/End)
+    void DrawProfileSelector();        // Active Profile combo and per-frame updates (no Begin/End)
+    void DrawProfileManagement();      // Profiles page content (no Begin/End)
     void DrawMappingContent();         // Mapping content only (no Begin/End)
     void DrawOutputProtocolSelector(); // Output protocol combo for the active profile
     void DrawInputProtocolSelector();  // Input protocol combo for the active profile
+    void DrawDeviceReport(MappingProfile& profile);   // devices the profile uses, how each matched
+    void DrawProfileFiles();           // Export and Import
+    void DrawRepointPreview(const MappingProfile& profile, const DeviceCandidate& target); // what Re-point would do
+    void DrawUndoControls();           // Undo/Redo buttons and shortcuts for the profile
 
   private:
+    SnapshotHistory m_History;
+
+    // Device report, Re-point and profile files (stage 9)
+    std::string m_RepointFrom;          // the saved device being re-pointed
+    int         m_RepointChoice = 0;    // index into the connected devices
+    bool        m_OpenRepoint = false;
+    bool        m_ExportPortable = true;
+    std::string m_ImportPath;           // waiting for the user to resolve a name clash
+    std::string m_ImportName;
+    bool        m_OpenImportClash = false;
+    std::string m_FileMessage;          // last export or import result
+    bool        m_FileMessageIsError = false;
     const DeviceManager& m_DeviceManager;
     MappingProfileStore& m_Store;
     InputBindingListener& m_Listener;
@@ -65,6 +85,7 @@ class InputMapperUI {
 
     // -- DrawMappingContent's sections ---------------------------------------
     void DrawAnalogOutputSection(MappingProfile& profile, const ProtocolDefinition* outDef, bool& changed);
+    void DrawConstantOutputSection(MappingProfile& profile, const ProtocolDefinition* outDef, bool& changed);
     void DrawDigitalOutputSection(MappingProfile& profile, const ProtocolDefinition* outDef, bool& changed);
     void DrawButtonToAnalogSection(MappingProfile& profile, const ProtocolDefinition* outDef, bool& changed);
     void DrawChannelMixSection(MappingProfile& profile, const ProtocolDefinition* outDef, bool& changed);

@@ -36,6 +36,7 @@ struct InputLabel
 {
     std::string name;       ///< Human-readable input name, e.g. "Left Stick X"
     DeviceIcon  icon;       ///< Optional Kenney icon (may be IsValid()==false)
+    std::string sdlName;    ///< SDL gamepad identifier ("a", "leftx"); empty for plain joysticks
 };
 
 // ---------------------------------------------------------------------------

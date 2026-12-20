@@ -306,9 +306,7 @@ void SensorVisualizer::Draw(const DeviceState& dev) {
         SensorReader::EnableAll(dev.gamepad);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
-            "Re-enables gyroscope and accelerometer on this controller.\n"
-            "Use this if gyro / accel data appears frozen or stuck at zero\n"
-            "after Steam Input takes or releases control of the device.");
+            "Restart gyro and accelerometer if their data freezes.");
 
     ImGui::Spacing();
     ImGui::Separator();

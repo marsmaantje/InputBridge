@@ -1,8 +1,19 @@
 #pragma once
 
 #include <SDL3/SDL.h>
+#include <functional>
+#include <string>
 #include "imgui.h"
 #include "Preferences/Preferences.h"
+
+/// The two tray options of Settings (stage 8b).
+struct TraySettings {
+    bool&              closeToTray;
+    bool&              startMinimized;
+    bool&              notifyDevices;    // desktop notification when a device connects or disconnects
+    const std::string& error;            // empty unless the tray could not be created
+    std::function<void()> changed;       // call after a toggle; creates or removes the tray
+};
 
 /// Renders the Settings section content without any Begin/End wrapper.
 /// The caller is responsible for placing this inside a suitable child window.
@@ -26,4 +37,5 @@ void DrawSettingsContent(float&              user_ui_scale,
                          bool&               disable_keyboard_nav,
                          class DeviceManager& deviceManager,
                          bool&               show_named_inputs,
-                         bool&               show_slider_edit_buttons);
+                         bool&               show_slider_edit_buttons,
+                         TraySettings&       tray);

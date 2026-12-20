@@ -1,4 +1,5 @@
 #include "GenericVisualizer.h"
+#include "UI/InputDisplayStyle.h"
 #include "UI/InputLabelProvider.h"
 #include "Devices/Wiimote/WiimoteVirtualBridge.h"
 
@@ -86,6 +87,38 @@ void DrawAxisBar(float norm)
 
 } // anonymous namespace
 
+// Tooltips for the last drawn item: the other names of the input and the
+// fields it is mapped to.
+void AxisItemTooltip(const DeviceState& dev, int axis, InputDisplay::Style shown)
+{
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) return;
+    const InputLabel lbl = InputLabelProvider::GetAxisLabel(dev, axis);
+    ImGui::SetTooltip("%s", InputDisplay::WithMappedFields(
+        InputDisplay::AxisTooltip(shown, lbl.name, axis, lbl.sdlName),
+        dev.instance_id, InputDisplay::InputKind::Axis, axis).c_str());
+}
+
+// A hat row covers four inputs: list the held direction, or all four when none
+// (or a diagonal) is held.
+void HatItemTooltip(const DeviceState& dev, int hat, Uint8 held, InputDisplay::Style shown)
+{
+    if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) return;
+    const struct { Uint8 mask; const char* name; } dirs[] = {
+        {SDL_HAT_UP, "Up"}, {SDL_HAT_DOWN, "Down"}, {SDL_HAT_LEFT, "Left"}, {SDL_HAT_RIGHT, "Right"}};
+    const bool single = held == SDL_HAT_UP || held == SDL_HAT_DOWN || held == SDL_HAT_LEFT ||
+                        held == SDL_HAT_RIGHT;
+    std::string tip;
+    for (const auto& d : dirs) {
+        if (single && d.mask != held) continue;
+        const InputLabel lbl = InputLabelProvider::GetHatLabel(dev, hat, d.mask);
+        if (!tip.empty()) tip += "\n\n";
+        tip += InputDisplay::WithMappedFields(
+            InputDisplay::HatTooltip(shown, lbl.name, hat, d.name, lbl.sdlName),
+            dev.instance_id, InputDisplay::InputKind::Hat, hat, d.mask);
+    }
+    ImGui::SetTooltip("%s", tip.c_str());
+}
+
 // ---------------------------------------------------------------------------
 // GenericVisualizer::Draw
 // ---------------------------------------------------------------------------
@@ -129,6 +162,7 @@ void GenericVisualizer::Draw(const DeviceState &dev, bool m_showLabels) {
 
                     ImGui::TableSetColumnIndex(2);
                     DrawAxisBar(norm);
+                    AxisItemTooltip(dev, i, InputDisplay::Style::SdlName);
                 }
                 ImGui::EndTable();
             }
@@ -192,6 +226,12 @@ void GenericVisualizer::Draw(const DeviceState &dev, bool m_showLabels) {
 
                 const bool pressed = SDL_GetJoystickButton(dev.joystick, i) != 0;
                 InputLabel lbl     = InputLabelProvider::GetButtonLabel(dev, i);
+                const std::string tip = InputDisplay::WithMappedFields(
+                    InputDisplay::ButtonTooltip(InputDisplay::CurrentStyle(), lbl.name, i, lbl.sdlName),
+                    dev.instance_id, InputDisplay::InputKind::Button, i);
+                // Mapping-name style shows text instead of the glyph.
+                if (InputDisplay::CurrentStyle() == InputDisplay::Style::MappingName)
+                    lbl.icon = DeviceIcon{};
 
                 // -- Per-glyph / fallback-text size probe -------------------
                 // We must know the slot width *before* the wrap/SameLine
@@ -276,6 +316,7 @@ void GenericVisualizer::Draw(const DeviceState &dev, bool m_showLabels) {
                     // No icon - fall back to the short button name.
                     ImGui::TextColored(tint, "%s", lbl.name.c_str());
                 }
+                ImGui::SetItemTooltip("%s", tip.c_str());
             }
         } else {
             // Numbered compact mode (original layout)
@@ -287,6 +328,12 @@ void GenericVisualizer::Draw(const DeviceState &dev, bool m_showLabels) {
                     pressed ? ImVec4(0.0f, 1.0f, 0.0f, 1.0f)
                             : ImVec4(0.5f, 0.5f, 0.5f, 1.0f),
                     "B%d", i);
+                {
+                    const InputLabel nl = InputLabelProvider::GetButtonLabel(dev, i);
+                    ImGui::SetItemTooltip("%s", InputDisplay::WithMappedFields(
+                        InputDisplay::ButtonTooltip(InputDisplay::Style::SdlName, nl.name, i, nl.sdlName),
+                        dev.instance_id, InputDisplay::InputKind::Button, i).c_str());
+                }
             }
         }
     }
@@ -319,7 +366,9 @@ void GenericVisualizer::Draw(const DeviceState &dev, bool m_showLabels) {
                 ImGui::Text("%s: %s (%d)", lbl.name.c_str(), dir, hat);
             } else {
                 ImGui::Text("Hat %d: %s (%d)", i, dir, hat);
+                HatItemTooltip(dev, i, hat, InputDisplay::Style::SdlName);
             }
         }
     }
-}
+
+} // class GenericVisualizer

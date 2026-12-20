@@ -11,8 +11,10 @@
 #include "Protocols/ProtocolEditorWindow.h"
 #include "UI/AboutWindow.h"
 #include "UI/DebugLogPanel.h"
+#include "UI/DiagnosticsPanel.h"
 #include "UI/DevicePanel.h"
 #include "UI/IconsFontAwesome6.h"
+#include "UI/InputDisplayWidgets.h"
 #include "UI/SettingsPanel.h"
 
 #if defined(__linux__)
@@ -27,8 +29,10 @@
 #include <vector>
 
 // -- Persistent sidebar state -------------------------------------------------
-// Section IDs: 0=Devices  1=Input  2=Output  3=Network
+// Section IDs (the sidebar shows About last): 0=Devices  1=Input  2=Output  3=Network
 //              4=Protocols  5=Settings  6=About  7=DebugLog
+//              8=Diagnostics  9=Profiles
+// The active section is not persisted, so new ids are appended without a migration.
 static int   g_ActiveSection   = 0;
 static bool  g_SidebarExpanded = true;
 static float g_SidebarW        = 0.0f; // 0 = initialise from SIDEBAR_W_FULL on first frame
@@ -37,9 +41,11 @@ static float g_SidebarW        = 0.0f; // 0 = initialise from SIDEBAR_W_FULL on 
 // the Settings panel (hosts the checkbox), so it lives at file scope.
 static bool  s_EnableBatteryLED  = true;
 static bool  s_BatteryLEDLoaded  = false;
-static bool  s_DisableGamepadNav = false;
+// UI navigation with gamepads, wheels and the keyboard is OFF by default (a wheel
+// or pad that is being mapped must not also move the UI focus). Turn it on in Settings.
+static bool  s_DisableGamepadNav = true;
 static bool  s_GamepadNavLoaded  = false;
-static bool  s_DisableKeyboardNav = false;
+static bool  s_DisableKeyboardNav = true;
 static bool  s_KeyboardNavLoaded  = false;
 static bool  s_BatteryIntervalLoaded = false;
 
@@ -347,6 +353,7 @@ void DrawSidebarLayout(SidebarContext& ctx)
 
     // Main navigation entries
     NavItem(ICON_FA_GAMEPAD,   "Devices",   0);
+    NavItem(ICON_FA_ADDRESS_CARD, "Profiles", 9);
     NavItem(ICON_FA_SLIDERS,   "Input",     1);
     NavItem(ICON_FA_BOLT,      "Output",    2);
     NavItem(ICON_FA_WIFI,      "Network",   3);
@@ -357,9 +364,10 @@ void DrawSidebarLayout(SidebarContext& ctx)
 
     // Utility navigation entries
     NavItem(ICON_FA_FILE_CODE,   "Protocols", 4);
-    NavItem(ICON_FA_GEAR,        "Settings",  5);
-    NavItem(ICON_FA_INFO_CIRCLE, "About",     6);
+    NavItem(ICON_FA_MAGNIFYING_GLASS, "Diagnostics", 8);
     NavItem(ICON_FA_BUG,         "Debug Log", 7);
+    NavItem(ICON_FA_GEAR,        "Settings",  5);
+    NavItem(ICON_FA_INFO_CIRCLE, "About",     6); // last; the ids do not follow the order
 
     ImGui::EndChild(); // ##NavScroll
 
@@ -430,7 +438,8 @@ void DrawSidebarLayout(SidebarContext& ctx)
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
 
-    // Profile selector is always pinned at the top of the content area.
+    // Active Profile selector is always pinned at the top of the content area.
+    // It also runs the per-frame device-change and binding-listener updates.
     ctx.inputMapper.DrawProfileSelector();
     ImGui::Spacing();
     ImGui::Separator();
@@ -445,6 +454,8 @@ void DrawSidebarLayout(SidebarContext& ctx)
                       ImGuiChildFlags_None,
                       ImGuiWindowFlags_None);
 
+    DiagnosticsPanel::Tick(g_ActiveSection == 8, ctx.prefs);
+
     switch (g_ActiveSection) {
 
         case 0: { // -- Devices ---------------------------------------------
@@ -456,7 +467,7 @@ void DrawSidebarLayout(SidebarContext& ctx)
 
             // Load gamepad navigation preference once on first entry and apply it.
             if (!s_GamepadNavLoaded) {
-                s_DisableGamepadNav = ctx.prefs.GetBool("DisableGamepadNavigation", false);
+                s_DisableGamepadNav = ctx.prefs.GetBool("DisableGamepadNavigation", true);
                 s_GamepadNavLoaded  = true;
                 ImGuiIO& io = ImGui::GetIO();
                 if (s_DisableGamepadNav)
@@ -467,7 +478,7 @@ void DrawSidebarLayout(SidebarContext& ctx)
 
             // Load keyboard navigation preference once on first entry and apply it.
             if (!s_KeyboardNavLoaded) {
-                s_DisableKeyboardNav = ctx.prefs.GetBool("DisableKeyboardNavigation", false);
+                s_DisableKeyboardNav = ctx.prefs.GetBool("DisableKeyboardNavigation", true);
                 s_KeyboardNavLoaded  = true;
                 ImGuiIO& io = ImGui::GetIO();
                 if (s_DisableKeyboardNav)
@@ -510,8 +521,23 @@ void DrawSidebarLayout(SidebarContext& ctx)
                 auto& vdm = VirtualDeviceManager::GetInstance();
 
                 ImGui::Separator();
-                const bool vOpen = ImGui::CollapsingHeader(
-                    "Virtual Devices", ImGuiTreeNodeFlags_DefaultOpen);
+                // Collapsed by default; open only while it has devices. Set
+                // once at start (devices restored from a previous session) and
+                // again when the list goes from empty to non-empty. The user
+                // can still collapse or expand it by hand in between.
+                {
+                    static bool s_hadVirtualDevices = false;
+                    static bool s_initialised       = false;
+                    const bool  hasVirtualDevices   = !vdm.GetDevices().empty();
+                    if (!s_initialised) {
+                        ImGui::SetNextItemOpen(hasVirtualDevices, ImGuiCond_Always);
+                        s_initialised = true;
+                    } else if (hasVirtualDevices && !s_hadVirtualDevices) {
+                        ImGui::SetNextItemOpen(true, ImGuiCond_Always);
+                    }
+                    s_hadVirtualDevices = hasVirtualDevices;
+                }
+                const bool vOpen = ImGui::CollapsingHeader("Virtual Devices");
 
                 if (vOpen) {
                     ImGui::Indent();
@@ -544,10 +570,7 @@ void DrawSidebarLayout(SidebarContext& ctx)
 
                     if (ImGui::IsItemHovered())
                         ImGui::SetTooltip(
-                            "Creates a virtual joystick that appears in the device list.\n"
-                            "Use the 'Simulate Inputs' tab on the device to drive its axes\n"
-                            "and buttons so protocols and mappers can be tested without\n"
-                            "real hardware.");
+                            "Add a virtual joystick for testing without hardware.");
 
                     const auto& vDevs = vdm.GetDevices();
                     if (!vDevs.empty()) {
@@ -594,6 +617,10 @@ void DrawSidebarLayout(SidebarContext& ctx)
             }
 
             ImGui::Separator();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Input names");
+            ImGui::SameLine();
+            InputDisplay::DrawStyleSwitch("##inputNamesDevices");
             for (auto& dev : devices)
                 DrawDeviceItem(dev, ctx.deviceManager, ctx.prefs, ctx.show_named_inputs);
             break;
@@ -634,7 +661,8 @@ void DrawSidebarLayout(SidebarContext& ctx)
                 s_DisableKeyboardNav,
                 ctx.deviceManager,
                 ctx.show_named_inputs,
-                ctx.show_slider_edit_buttons);
+                ctx.show_slider_edit_buttons,
+                ctx.tray);
             break;
 
         case 6: // -- About ------------------------------------------------
@@ -643,6 +671,18 @@ void DrawSidebarLayout(SidebarContext& ctx)
 
         case 7: // -- Debug Log --------------------------------------------
             DrawDebugLogContent();
+            break;
+
+        case 8: { // -- Diagnostics -------------------------------------------
+            std::vector<int> ids;
+            if (auto* targets = ctx.inputMapper.GetCurrentHapticTargets())
+                for (const auto& t : *targets) ids.push_back(t.virtual_id);
+            DiagnosticsPanel::Draw(ctx.prefs, ids);
+            break;
+        }
+
+        case 9: // -- Profiles ---------------------------------------------
+            ctx.inputMapper.DrawProfileManagement();
             break;
     }
 

@@ -5,6 +5,7 @@
 #include "Devices/SpaceMouse/SpaceMouseVirtualBridge.h"
 #include "SDL3/SDL_gamepad.h"
 #include "UI/DeviceIconProvider.h"
+#include "UI/DpadGlyphs.h"
 #include "UI/KenneyIcons.h"
 
 #include <SDL3/SDL.h>
@@ -184,7 +185,7 @@ AxisInfo AxisInfoFor(SDL_GamepadAxis ga, FontFamily fam)
 // ---------------------------------------------------------------------------
 struct ButtonInfo { const char* name; ImWchar cp; FontFamily fam = Unknown; };
 
-ButtonInfo ButtonInfoFor(SDL_GamepadButton gb, FontFamily fam)
+ButtonInfo ButtonInfoTable(SDL_GamepadButton gb, FontFamily fam)
 {
     // Tags a family-specific match with the font family it came from.
     auto withFam = [fam](const char* name, ImWchar cp) -> ButtonInfo { return { name, cp, fam }; };
@@ -384,6 +385,47 @@ ButtonInfo ButtonInfoFor(SDL_GamepadButton gb, FontFamily fam)
     case SDL_GAMEPAD_BUTTON_MISC6:           return { "Misc 6",       0 };
     default:                                 return { "Button",       0 };
     }
+}
+
+// Maps the label code's font families onto the ones that have a D-Pad glyph set.
+// SteamControllerV2 draws with the Steam Deck font. Returns false for the rest.
+bool DpadFamilyFor(FontFamily fam, DpadGlyphs::Family& out)
+{
+    switch (fam)
+    {
+    case Xbox:              out = DpadGlyphs::Family::Xbox;            return true;
+    case PlayStation:       out = DpadGlyphs::Family::PlayStation;     return true;
+    case Switch:            out = DpadGlyphs::Family::Switch;          return true;
+    case SteamDeck:
+    case SteamControllerV2: out = DpadGlyphs::Family::SteamDeck;       return true;
+    case SteamController:   out = DpadGlyphs::Family::SteamController; return true;
+    case Wii:               out = DpadGlyphs::Family::Wii;             return true;
+    default:                return false;
+    }
+}
+
+// D-Pad directions always show the outline pad with the direction highlighted
+// (`<family>_dpad_<direction>_outline`), not the solid glyph of the table above.
+ButtonInfo ButtonInfoFor(SDL_GamepadButton gb, FontFamily fam)
+{
+    ButtonInfo info = ButtonInfoTable(gb, fam);
+
+    DpadGlyphs::Direction dir;
+    switch (gb)
+    {
+    case SDL_GAMEPAD_BUTTON_DPAD_UP:    dir = DpadGlyphs::Direction::Up;    break;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  dir = DpadGlyphs::Direction::Down;  break;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  dir = DpadGlyphs::Direction::Left;  break;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: dir = DpadGlyphs::Direction::Right; break;
+    default: return info;
+    }
+
+    // The glyph belongs to the font the table picked (info.fam), which can
+    // differ from the device's family (e.g. Steam Controller V2 -> Steam Deck).
+    DpadGlyphs::Family family;
+    if (DpadFamilyFor(info.fam != Unknown ? info.fam : fam, family))
+        info.cp = static_cast<ImWchar>(DpadGlyphs::OutlineGlyph(family, dir));
+    return info;
 }
 
 // Builds a DeviceIcon from a font pointer + codepoint.
@@ -623,6 +665,8 @@ InputLabel InputLabelProvider::GetAxisLabel(const DeviceState& dev, int axis)
                     {
                         AxisInfo info = AxisInfoFor(bind->output.axis.axis, fam);
                         result.name = info.name;
+                        if (const char* id = SDL_GetGamepadStringForAxis(bind->output.axis.axis))
+                            result.sdlName = id;
                         // info.fam reflects which font this specific codepoint
                         // belongs to (it may differ from the device's overall
                         // family when no device-specific icon exists for this
@@ -694,6 +738,8 @@ InputLabel InputLabelProvider::GetButtonLabel(const DeviceState& dev, int button
                     {
                         ButtonInfo info = ButtonInfoFor(bind->output.button, fam);
                         result.name = info.name;
+                        if (const char* id = SDL_GetGamepadStringForButton(bind->output.button))
+                            result.sdlName = id;
                         // See GetAxisLabel: resolve the font from info.fam, not
                         // the device's family, so a fallthrough to the generic
                         // table never gets drawn with the wrong font.
@@ -740,8 +786,31 @@ InputLabel InputLabelProvider::GetHatLabel(const DeviceState& dev, int hat, uint
 
     const FontFamily fam = GetFontFamily(dev);
 
-    // Hats have no SDL gamepad binding equivalent (SDL maps them to D-Pad
-    // buttons internally) - but we can still reuse the per-family D-Pad
+    // A gamepad's D-Pad is often a joystick hat that SDL binds to the D-Pad
+    // buttons: name the held direction after that binding.
+    if (dev.gamepad && hatValue != 0)
+    {
+        int count = 0;
+        if (SDL_GamepadBinding** bindings = SDL_GetGamepadBindings(dev.gamepad, &count))
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                const SDL_GamepadBinding* bind = bindings[i];
+                if (bind->input_type != SDL_GAMEPAD_BINDTYPE_HAT || bind->input.hat.hat != hat ||
+                    bind->input.hat.hat_mask != hatValue || bind->output_type != SDL_GAMEPAD_BINDTYPE_BUTTON)
+                    continue;
+                const SDL_GamepadButton out = bind->output.button;
+                if (out >= SDL_GAMEPAD_BUTTON_DPAD_UP && out <= SDL_GAMEPAD_BUTTON_DPAD_RIGHT)
+                {
+                    result.name = "D-Pad"; // the caller adds the direction
+                    if (const char* id = SDL_GetGamepadStringForButton(out)) result.sdlName = id;
+                }
+            }
+            SDL_free(bindings);
+        }
+    }
+
+    // Hats have no SDL gamepad binding equivalent for icons - but we can reuse the per-family D-Pad
     // icon set from ButtonInfoFor() by translating the held direction(s)
     // into the matching SDL_GAMEPAD_BUTTON_DPAD_* value.  Diagonals prefer
     // the vertical component so e.g. UP+RIGHT shows the "Up" glyph.
@@ -752,16 +821,16 @@ InputLabel InputLabelProvider::GetHatLabel(const DeviceState& dev, int hat, uint
     else if (hatValue & SDL_HAT_RIGHT) dpad = SDL_GAMEPAD_BUTTON_DPAD_RIGHT;
     else
     {
-        // Centered - no direction held. Steam Controller V2 has a dedicated
-        // neutral D-Pad glyph in the Steam Deck font, and the Wii font has
-        // its own neutral glyph too; everyone else falls back to the
-        // generic joystick glyph.
-        if (fam == FontFamily::SteamController)
-            result.icon = MakeIcon(InputFont(dev, FontFamily::SteamController), 0xE03A); // steam_dpad
-        else if (fam == FontFamily::SteamControllerV2)
-            result.icon = MakeIcon(InputFont(dev, FontFamily::SteamDeck), 0xE021); // steamdeck_dpad
-        else if (fam == FontFamily::Wii)
-            result.icon = MakeIcon(InputFont(dev, FontFamily::Wii), KENNEY_WII_DPAD_NONE_CP); // wii_dpad_none (idle)
+        // Centered - no direction held: the outline pad with nothing
+        // highlighted (`<family>_dpad_none`). Families without a D-Pad glyph
+        // set fall back to the generic joystick glyph.
+        DpadGlyphs::Family family;
+        if (DpadFamilyFor(fam, family))
+        {
+            const FontFamily glyphFont = (fam == SteamControllerV2) ? SteamDeck : fam;
+            result.icon = MakeIcon(InputFont(dev, glyphFont),
+                                   static_cast<ImWchar>(DpadGlyphs::OutlineGlyph(family, DpadGlyphs::Direction::None)));
+        }
         else
             result.icon = MakeIcon(KenneyFonts::Get().generic, 0xE013); // generic_joystick
         return result;

@@ -10,13 +10,15 @@ enum class FieldType {
 };
 
 struct FieldDescriptor {
-    std::string id;        // stable identifier, e.g. "axis_steering"
+    std::string id;        // stable identifier, e.g. "axis_steering". Never changes for shipped fields.
     std::string label;     // human-readable label, e.g. "Steering / Yaw"
     std::string category;  // "Analog", "Digital: Vehicle", "Digital: Lights", etc.
     FieldType   type;
     std::string defaultOscPath;  // suggested OSC address, e.g. "/input/steering"
     std::string defaultWsKey;    // suggested WebSocket JSON key, e.g. "steering"
-    bool        isBuiltIn = false;
+    int         order = 0;       // catalog order; 0 when the field has no explicit position
+    bool        isBuiltIn = false; // ships with the app; user changes are stored as overrides
+    bool        isSystem  = false; // dispatched by id from code; id, type and deletion are fixed
 };
 
 // --- A single field slot inside a protocol definition ----------------------
@@ -26,6 +28,7 @@ struct ProtocolField {
     std::string oscPath;   // OSC: the actual address to use (may differ from default)
     std::string wsKey;     // WebSocket: JSON key to use
     bool        enabled = true;
+    int         order = 0; // overrides the catalog order in this definition; 0 = none
 
     // Optional inline field definition - present only for fields that are not
     // in the built-in catalog.  When set, ImportDefinition auto-registers them

@@ -1,0 +1,807 @@
+{
+    "_comment": "Built-in field catalog shipped with InputBridge. User changes are stored as overrides in input_fields.json; this file is replaced on update.",
+    "output_fields": [
+        {
+            "id": "axis_steering",
+            "label": "Steering / Yaw",
+            "category": "Analog Axes",
+            "type": "analog",
+            "oscPath": "/input/yaw",
+            "wsKey": "yaw",
+            "order": 1
+        },
+        {
+            "id": "axis_throttle",
+            "label": "Throttle",
+            "category": "Analog Axes",
+            "type": "analog",
+            "oscPath": "/input/throttle",
+            "wsKey": "throttle",
+            "order": 2
+        },
+        {
+            "id": "axis_clutch",
+            "label": "Clutch",
+            "category": "Analog Axes",
+            "type": "analog",
+            "oscPath": "/input/clutch",
+            "wsKey": "clutch",
+            "order": 3
+        },
+        {
+            "id": "axis_brake",
+            "label": "Brake",
+            "category": "Analog Axes",
+            "type": "analog",
+            "oscPath": "/input/brake",
+            "wsKey": "brake",
+            "order": 4
+        },
+        {
+            "id": "axis_handbrake",
+            "label": "Handbrake",
+            "category": "Analog Axes",
+            "type": "analog",
+            "oscPath": "/input/handbrake",
+            "wsKey": "handbrake",
+            "order": 5
+        },
+        {
+            "id": "axis_pitch",
+            "label": "Pitch",
+            "category": "Analog Axes",
+            "type": "analog",
+            "oscPath": "/input/pitch",
+            "wsKey": "pitch",
+            "order": 6
+        },
+        {
+            "id": "axis_roll",
+            "label": "Roll",
+            "category": "Analog Axes",
+            "type": "analog",
+            "oscPath": "/input/roll",
+            "wsKey": "roll",
+            "order": 7
+        },
+        {
+            "id": "axis_collective",
+            "label": "Collective",
+            "category": "Analog Axes",
+            "type": "analog",
+            "oscPath": "/input/collective",
+            "wsKey": "collective",
+            "order": 8
+        },
+        {
+            "id": "btn_gear_up",
+            "label": "Gear Up",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/gear_up",
+            "wsKey": "gear_up",
+            "order": 9
+        },
+        {
+            "id": "btn_gear_down",
+            "label": "Gear Down",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/gear_down",
+            "wsKey": "gear_down",
+            "order": 10
+        },
+        {
+            "id": "btn_neutral",
+            "label": "Neutral",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/neutral",
+            "wsKey": "neutral",
+            "order": 11
+        },
+        {
+            "id": "btn_reverse",
+            "label": "Reverse",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/reverse",
+            "wsKey": "reverse",
+            "order": 12
+        },
+        {
+            "id": "btn_gear_1",
+            "label": "1st Gear",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/gear_1",
+            "wsKey": "gear_1",
+            "order": 13
+        },
+        {
+            "id": "btn_gear_2",
+            "label": "2nd Gear",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/gear_2",
+            "wsKey": "gear_2",
+            "order": 14
+        },
+        {
+            "id": "btn_gear_3",
+            "label": "3rd Gear",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/gear_3",
+            "wsKey": "gear_3",
+            "order": 15
+        },
+        {
+            "id": "btn_gear_4",
+            "label": "4th Gear",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/gear_4",
+            "wsKey": "gear_4",
+            "order": 16
+        },
+        {
+            "id": "btn_gear_5",
+            "label": "5th Gear",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/gear_5",
+            "wsKey": "gear_5",
+            "order": 17
+        },
+        {
+            "id": "btn_gear_6",
+            "label": "6th Gear",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/gear_6",
+            "wsKey": "gear_6",
+            "order": 18
+        },
+        {
+            "id": "btn_gear_7",
+            "label": "7th Gear",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/gear_7",
+            "wsKey": "gear_7",
+            "order": 19
+        },
+        {
+            "id": "btn_drive_fwd",
+            "label": "Drive FWD",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/fwd",
+            "wsKey": "fwd",
+            "order": 20
+        },
+        {
+            "id": "btn_drive_bwd",
+            "label": "Drive BWD",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/bwd",
+            "wsKey": "bwd",
+            "order": 21
+        },
+        {
+            "id": "btn_drive_awd",
+            "label": "Drive AWD",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/awd",
+            "wsKey": "awd",
+            "order": 22
+        },
+        {
+            "id": "btn_drive_4wd",
+            "label": "Drive 4WD",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/4wd",
+            "wsKey": "4wd",
+            "order": 23
+        },
+        {
+            "id": "btn_difflock_f",
+            "label": "Diff-lock Front",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/difflock_front",
+            "wsKey": "difflock_front",
+            "order": 24
+        },
+        {
+            "id": "btn_difflock_b",
+            "label": "Diff-lock Rear",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/difflock_rear",
+            "wsKey": "difflock_rear",
+            "order": 25
+        },
+        {
+            "id": "btn_lights",
+            "label": "Lights",
+            "category": "Digital: Lights",
+            "type": "digital",
+            "oscPath": "/input/lights",
+            "wsKey": "lights",
+            "order": 26
+        },
+        {
+            "id": "btn_beam",
+            "label": "Low/High Beam",
+            "category": "Digital: Lights",
+            "type": "digital",
+            "oscPath": "/input/beam",
+            "wsKey": "beam",
+            "order": 27
+        },
+        {
+            "id": "btn_parking",
+            "label": "Parking Light",
+            "category": "Digital: Lights",
+            "type": "digital",
+            "oscPath": "/input/parking",
+            "wsKey": "parking",
+            "order": 28
+        },
+        {
+            "id": "btn_fog",
+            "label": "Fog Light",
+            "category": "Digital: Lights",
+            "type": "digital",
+            "oscPath": "/input/fog",
+            "wsKey": "fog",
+            "order": 29
+        },
+        {
+            "id": "btn_turn_left",
+            "label": "Turn Left",
+            "category": "Digital: Lights",
+            "type": "digital",
+            "oscPath": "/input/turn_left",
+            "wsKey": "turn_left",
+            "order": 30
+        },
+        {
+            "id": "btn_turn_right",
+            "label": "Turn Right",
+            "category": "Digital: Lights",
+            "type": "digital",
+            "oscPath": "/input/turn_right",
+            "wsKey": "turn_right",
+            "order": 31
+        },
+        {
+            "id": "btn_hazard",
+            "label": "Hazard",
+            "category": "Digital: Lights",
+            "type": "digital",
+            "oscPath": "/input/hazard",
+            "wsKey": "hazard",
+            "order": 32
+        },
+        {
+            "id": "btn_engine",
+            "label": "Engine",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/engine",
+            "wsKey": "engine",
+            "order": 33
+        },
+        {
+            "id": "btn_horn",
+            "label": "Horn",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/horn",
+            "wsKey": "horn",
+            "order": 34
+        },
+        {
+            "id": "btn_cam_switch",
+            "label": "Camera Switch",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/cam_switch",
+            "wsKey": "cam_switch",
+            "order": 35
+        },
+        {
+            "id": "btn_landing_gear",
+            "label": "Landing Gear",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/landing_gear",
+            "wsKey": "landing_gear",
+            "order": 36
+        },
+        {
+            "id": "btn_boost",
+            "label": "Boost / Special",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/boost",
+            "wsKey": "boost",
+            "order": 37
+        },
+        {
+            "id": "btn_jump",
+            "label": "Jump",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/jump",
+            "wsKey": "jump",
+            "order": 38
+        },
+        {
+            "id": "btn_weapon_main",
+            "label": "Weapon Main",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/weapon_main",
+            "wsKey": "weapon_main",
+            "order": 39
+        },
+        {
+            "id": "btn_weapon_sec",
+            "label": "Weapon Secondary",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/weapon_sec",
+            "wsKey": "weapon_sec",
+            "order": 40
+        },
+        {
+            "id": "btn_reload",
+            "label": "Reload",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/reload",
+            "wsKey": "reload",
+            "order": 41
+        },
+        {
+            "id": "sensor_gyro_x",
+            "label": "Gyro X (pitch)",
+            "category": "Sensors: Gyroscope",
+            "type": "analog",
+            "oscPath": "/sensor/gyro/x",
+            "wsKey": "gyro_x",
+            "order": 42
+        },
+        {
+            "id": "sensor_gyro_y",
+            "label": "Gyro Y (yaw)",
+            "category": "Sensors: Gyroscope",
+            "type": "analog",
+            "oscPath": "/sensor/gyro/y",
+            "wsKey": "gyro_y",
+            "order": 43
+        },
+        {
+            "id": "sensor_gyro_z",
+            "label": "Gyro Z (roll)",
+            "category": "Sensors: Gyroscope",
+            "type": "analog",
+            "oscPath": "/sensor/gyro/z",
+            "wsKey": "gyro_z",
+            "order": 44
+        },
+        {
+            "id": "sensor_accel_x",
+            "label": "Accel X (lateral)",
+            "category": "Sensors: Accelerometer",
+            "type": "analog",
+            "oscPath": "/sensor/accel/x",
+            "wsKey": "accel_x",
+            "order": 45
+        },
+        {
+            "id": "sensor_accel_y",
+            "label": "Accel Y (vertical)",
+            "category": "Sensors: Accelerometer",
+            "type": "analog",
+            "oscPath": "/sensor/accel/y",
+            "wsKey": "accel_y",
+            "order": 46
+        },
+        {
+            "id": "sensor_accel_z",
+            "label": "Accel Z (fore/aft)",
+            "category": "Sensors: Accelerometer",
+            "type": "analog",
+            "oscPath": "/sensor/accel/z",
+            "wsKey": "accel_z",
+            "order": 47
+        },
+        {
+            "id": "sensor_touch_x",
+            "label": "Touch X (centered)",
+            "category": "Sensors: Touchpad",
+            "type": "analog",
+            "oscPath": "/sensor/touch/x",
+            "wsKey": "touch_x",
+            "order": 48
+        },
+        {
+            "id": "sensor_touch_y",
+            "label": "Touch Y (centered)",
+            "category": "Sensors: Touchpad",
+            "type": "analog",
+            "oscPath": "/sensor/touch/y",
+            "wsKey": "touch_y",
+            "order": 49
+        },
+        {
+            "id": "sensor_touch_p",
+            "label": "Touch Pressure",
+            "category": "Sensors: Touchpad",
+            "type": "analog",
+            "oscPath": "/sensor/touch/pressure",
+            "wsKey": "touch_pressure",
+            "order": 50
+        },
+        {
+            "id": "sensor_touch2_x",
+            "label": "Touch 2 X (centered)",
+            "category": "Sensors: Touchpad",
+            "type": "analog",
+            "oscPath": "/sensor/touch2/x",
+            "wsKey": "touch2_x",
+            "order": 51
+        },
+        {
+            "id": "sensor_touch2_y",
+            "label": "Touch 2 Y (centered)",
+            "category": "Sensors: Touchpad",
+            "type": "analog",
+            "oscPath": "/sensor/touch2/y",
+            "wsKey": "touch2_y",
+            "order": 52
+        },
+        {
+            "id": "sensor_touch2_p",
+            "label": "Touch 2 Pressure",
+            "category": "Sensors: Touchpad",
+            "type": "analog",
+            "oscPath": "/sensor/touch2/pressure",
+            "wsKey": "touch2_pressure",
+            "order": 53
+        },
+        {
+            "id": "sensor_touch_active",
+            "label": "Touch Active",
+            "category": "Sensors: Touchpad",
+            "type": "digital",
+            "oscPath": "/sensor/touch/active",
+            "wsKey": "touch_active",
+            "order": 54
+        },
+        {
+            "id": "btn_flare",
+            "label": "Flare",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/flare",
+            "wsKey": "flare",
+            "order": 55
+        },
+        {
+            "id": "input_power_up",
+            "label": "Power Up",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/powerup",
+            "wsKey": "input_powerup",
+            "order": 56
+        },
+        {
+            "id": "unflip",
+            "label": "Unflip",
+            "category": "Digital: Vehicle",
+            "type": "digital",
+            "oscPath": "/input/unflip",
+            "wsKey": "unflip",
+            "order": 57
+        },
+        {
+            "id": "connection_established",
+            "label": "Connection Established",
+            "category": "Digital: Other",
+            "type": "digital",
+            "oscPath": "/input/connection_established",
+            "wsKey": "connection_established",
+            "order": 58
+        }
+    ],
+    "input_fields": [
+        {
+            "id": "haptic_rumble",
+            "label": "Rumble",
+            "category": "Haptic",
+            "type": "analog",
+            "oscPath": "/haptic/rumble",
+            "wsKey": "rumble",
+            "order": 1,
+            "system": true
+        },
+        {
+            "id": "haptic_constant",
+            "label": "Constant Force",
+            "category": "Haptic",
+            "type": "analog",
+            "oscPath": "/haptic/constant",
+            "wsKey": "constant",
+            "order": 2,
+            "system": true
+        },
+        {
+            "id": "haptic_periodic",
+            "label": "Periodic Effect",
+            "category": "Haptic",
+            "type": "analog",
+            "oscPath": "/haptic/periodic",
+            "wsKey": "periodic",
+            "order": 3,
+            "system": true
+        },
+        {
+            "id": "haptic_condition",
+            "label": "Condition Effect",
+            "category": "Haptic",
+            "type": "analog",
+            "oscPath": "/haptic/condition",
+            "wsKey": "condition",
+            "order": 4,
+            "system": true
+        },
+        {
+            "id": "haptic_gain",
+            "label": "Global Gain",
+            "category": "Haptic",
+            "type": "analog",
+            "oscPath": "/haptic/gain",
+            "wsKey": "gain",
+            "order": 5,
+            "system": true
+        },
+        {
+            "id": "xbox_trigger",
+            "label": "Xbox Impulse Trigger",
+            "category": "Haptic",
+            "type": "analog",
+            "oscPath": "/haptic/xbox/trigger",
+            "wsKey": "xbox_trigger",
+            "order": 6,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_left_feedback",
+            "label": "Left Trigger: Feedback",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/left/feedback",
+            "wsKey": "dualsense_trigger_left_feedback",
+            "order": 7,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_right_feedback",
+            "label": "Right Trigger: Feedback",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/right/feedback",
+            "wsKey": "dualsense_trigger_right_feedback",
+            "order": 8,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_left_weapon",
+            "label": "Left Trigger: Weapon",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/left/weapon",
+            "wsKey": "dualsense_trigger_left_weapon",
+            "order": 9,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_right_weapon",
+            "label": "Right Trigger: Weapon",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/right/weapon",
+            "wsKey": "dualsense_trigger_right_weapon",
+            "order": 10,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_left_vibration",
+            "label": "Left Trigger: Vibration",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/left/vibration",
+            "wsKey": "dualsense_trigger_left_vibration",
+            "order": 11,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_right_vibration",
+            "label": "Right Trigger: Vibration",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/right/vibration",
+            "wsKey": "dualsense_trigger_right_vibration",
+            "order": 12,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_left_slope_feedback",
+            "label": "Left Trigger: Slope Feedback",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/left/slope_feedback",
+            "wsKey": "dualsense_trigger_left_slope_feedback",
+            "order": 13,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_right_slope_feedback",
+            "label": "Right Trigger: Slope Feedback",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/right/slope_feedback",
+            "wsKey": "dualsense_trigger_right_slope_feedback",
+            "order": 14,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_left_multi_position_feedback",
+            "label": "Left Trigger: Multi-Position Feedback",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/left/multi_position_feedback",
+            "wsKey": "dualsense_trigger_left_multi_position_feedback",
+            "order": 15,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_right_multi_position_feedback",
+            "label": "Right Trigger: Multi-Position Feedback",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/right/multi_position_feedback",
+            "wsKey": "dualsense_trigger_right_multi_position_feedback",
+            "order": 16,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_left_multi_position_vibration",
+            "label": "Left Trigger: Multi-Position Vibration",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/left/multi_position_vibration",
+            "wsKey": "dualsense_trigger_left_multi_position_vibration",
+            "order": 17,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_right_multi_position_vibration",
+            "label": "Right Trigger: Multi-Position Vibration",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/right/multi_position_vibration",
+            "wsKey": "dualsense_trigger_right_multi_position_vibration",
+            "order": 18,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_left_bow",
+            "label": "Left Trigger: Bow",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/left/bow",
+            "wsKey": "dualsense_trigger_left_bow",
+            "order": 19,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_right_bow",
+            "label": "Right Trigger: Bow",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/right/bow",
+            "wsKey": "dualsense_trigger_right_bow",
+            "order": 20,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_left_galloping",
+            "label": "Left Trigger: Galloping",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/left/galloping",
+            "wsKey": "dualsense_trigger_left_galloping",
+            "order": 21,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_right_galloping",
+            "label": "Right Trigger: Galloping",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/right/galloping",
+            "wsKey": "dualsense_trigger_right_galloping",
+            "order": 22,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_left_machine",
+            "label": "Left Trigger: Machine",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/left/machine",
+            "wsKey": "dualsense_trigger_left_machine",
+            "order": 23,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_right_machine",
+            "label": "Right Trigger: Machine",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/right/machine",
+            "wsKey": "dualsense_trigger_right_machine",
+            "order": 24,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_left_off",
+            "label": "Left Trigger: Off",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/left/off",
+            "wsKey": "dualsense_trigger_left_off",
+            "order": 25,
+            "system": true
+        },
+        {
+            "id": "ds_trigger_right_off",
+            "label": "Right Trigger: Off",
+            "category": "Adaptive Trigger",
+            "type": "analog",
+            "oscPath": "/haptic/dualsense/trigger/right/off",
+            "wsKey": "dualsense_trigger_right_off",
+            "order": 26,
+            "system": true
+        },
+        {
+            "id": "rumble_left",
+            "label": "Rumble Left Motor",
+            "category": "Rumble",
+            "type": "analog",
+            "oscPath": "/rumble/left",
+            "wsKey": "rumble_left",
+            "order": 27
+        },
+        {
+            "id": "rumble_right",
+            "label": "Rumble Right Motor",
+            "category": "Rumble",
+            "type": "analog",
+            "oscPath": "/rumble/right",
+            "wsKey": "rumble_right",
+            "order": 28
+        }
+    ]
+}

@@ -41,4 +41,26 @@ inline float ReadInputSourceValue(const InputSource& cfg, const DeviceManager& d
         : ProcessAxis(cfg, dm);
 }
 
+// True while the physical input behind a button mapping is held: a joystick
+// button (or gamepad-only button), a hat direction, or a boolean sensor channel
+// such as a cap-sense pad. Works for ButtonToAnalogMapping and
+// ButtonToDigitalMapping. Used by the output runtime and by the Input page's
+// live row highlight, so both agree on what "pressed" means.
+template <typename ButtonMapping>
+bool IsButtonMappingPressed(const ButtonMapping& m, const DeviceManager& dm) {
+    if (m.button_index != -1 || m.hat_index != -1) { // sentinel (< -1) is a gamepad paddle button
+        SDL_Joystick* j = FindJoystick(m.instance_id, dm);
+        if (!j) return false;
+        if (m.button_index != -1) return ReadButtonState(m.instance_id, m.button_index, dm);
+        return (SDL_GetJoystickHat(j, m.hat_index) & m.hat_mask) != 0;
+    }
+    if (m.sensor_channel != InputSource::SensorChannel::None) {
+        InputSource tmp;
+        tmp.instance_id = m.instance_id;
+        tmp.sensorChannel = m.sensor_channel;
+        return ProcessSensor(tmp, dm) > 0.5f;
+    }
+    return false;
+}
+
 } // namespace InputMapping

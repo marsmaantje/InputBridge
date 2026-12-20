@@ -41,7 +41,7 @@ namespace {
     const char* const kPeriodicMagnitude = "magnitude";
     const char* const kPeriodicOffset    = "offset";
     const char* const kPeriodicPhase     = "phase";
-    const char* const kPeriodicWaveType  = "wave_type";  // 0=Sine, 1=Triangle, 2=SawtoothUp, 3=SawtoothDown
+    const char* const kPeriodicWaveType  = "wave_type";  // 0=Sine, 1=Square, 2=Triangle, 3=SawtoothUp, 4=SawtoothDown
 
     // Condition params
     const char* const kConditionSlot      = "slot";
