@@ -9,6 +9,11 @@ on:
             - main
             - master
     pull_request:
+        # Only pull requests into main/master start this workflow. A pull request into
+        # develop (or any other branch) does not, and run-tests further limits it to develop.
+        branches:
+            - main
+            - master
 
     workflow_dispatch:
         inputs:
@@ -637,6 +642,14 @@ jobs:
         runs-on: ${{ matrix.runner }}
         container: ${{ matrix.image }}
         steps:
+            - name: Disable pacman sandbox (arm64)
+              # pacman 7.x downloads as a sandboxed 'alpm' user with Landlock, which the
+              # Docker container on the arm64 runner does not allow ("restricting filesystem
+              # access failed because the Landlock ruleset could not be applied"). The
+              # container is already isolated, so turn the sandbox off for this job.
+              if: ${{ matrix.arch == 'arm64' }}
+              run: sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
+
             - name: Install Dependencies
               run: pacman -Syu --noconfirm git base-devel cmake ccache libx11 libxrandr libxcursor libxi mesa libxkbcommon wayland systemd-libs alsa-lib pulseaudio libxss libxext libxfixes libxinerama libxxf86vm dbus libdrm libusb libsamplerate libdecor libxtst openssl zlib libuv xorg-server-xvfb
 
@@ -671,10 +684,12 @@ jobs:
                   run_smoke_test: ${{ github.event.inputs.smoke_test }}
 
     run-tests:
-        # Runs on pull requests, on pushes to main/master, and on a manual dispatch with run_tests
-        # yes or only. Tag pushes build the release instead and skip it. The build jobs above
-        # stay off for pull requests and branch pushes, their conditions need a tag or a dispatch.
-        if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) || github.event.inputs.run_tests == 'yes' || github.event.inputs.run_tests == 'only' }}
+        # Runs on pull requests from develop into main/master, on pushes to main/master, and on a
+        # manual dispatch with run_tests yes or only. Pull requests into develop and pull requests
+        # from other branches do not run it. Tag pushes build the release instead and skip it. The
+        # build jobs above stay off for pull requests and branch pushes, their conditions need a
+        # tag or a dispatch.
+        if: ${{ (github.event_name == 'pull_request' && github.head_ref == 'develop') || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')) || github.event.inputs.run_tests == 'yes' || github.event.inputs.run_tests == 'only' }}
         strategy:
             fail-fast: false
             matrix:
